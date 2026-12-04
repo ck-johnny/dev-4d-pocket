@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Generate passwords and count list items locally in your browser.">
+  <meta name="theme-color" content="#f5f4ee">
+  <title>4D Pocket · Developer tools</title>
+  <link rel="stylesheet" href="./styles.css">
+  <script src="./app.js" defer></script>
+</head>
+<body>
+  <div class="shell">
+    <header class="masthead">
+      <a class="brand" href="#password"><span class="mark" aria-hidden="true">4D</span> Pocket</a>
+      <span class="privacy">Runs locally</span>
+    </header>
+
+    <main>
+      <h1>Developer tools</h1>
+      <nav class="tool-nav" aria-label="Tools">
+        <a href="#password" aria-current="location">Password generator</a>
+        <a href="#counter">List counter</a>
+      </nav>
+
+      <section id="password" class="tool" aria-labelledby="password-title">
+        <h2 id="password-title">Password generator</h2>
+        <form id="password-form">
+          <div class="length-row">
+            <label for="length">Length</label>
+            <input id="length" type="number" min="4" max="128" value="20" required>
+          </div>
+          <fieldset>
+            <legend>Include</legend>
+            <div class="choices">
+              <label><input type="checkbox" name="group" value="upper" checked> Uppercase</label>
+              <label><input type="checkbox" name="group" value="lower" checked> Lowercase</label>
+              <label><input type="checkbox" name="group" value="digits" checked> Numbers</label>
+              <label><input type="checkbox" name="group" value="symbols" checked> Symbols</label>
+            </div>
+          </fieldset>
+          <label class="standalone"><input type="checkbox" name="omit"> Exclude similar characters (0, O, o, 1, I, i, l, L)</label>
+          <button type="submit" class="primary">Generate password</button>
+        </form>
+        <div class="result">
+          <label for="password-output">Generated password</label>
+          <textarea id="password-output" rows="2" readonly spellcheck="false" autocomplete="off"></textarea>
+          <div class="result-actions">
+            <button type="button" class="copy" data-copy="password-output" disabled>Copy password</button>
+            <span id="password-status" role="status"></span>
+          </div>
+        </div>
+      </section>
+
+      <section id="counter" class="tool" aria-labelledby="counter-title" hidden>
+        <h2 id="counter-title">List counter</h2>
+        <form id="counter-form">
+          <label for="list-input">List items</label>
+          <p class="hint" id="list-hint">Separate items with commas or line breaks. Blank items are skipped.</p>
+          <textarea id="list-input" rows="4" placeholder="apple, apple, banana" aria-describedby="list-hint" spellcheck="false"></textarea>
+          <label class="standalone"><input type="checkbox" name="ignore-case"> Ignore case</label>
+          <button type="submit" class="primary">Count items</button>
+        </form>
+        <div class="result">
+          <label for="count-output">JSON counts</label>
+          <textarea id="count-output" rows="5" readonly spellcheck="false"></textarea>
+          <div class="result-actions">
+            <button type="button" class="copy" data-copy="count-output" disabled>Copy JSON</button>
+            <span id="counter-status" role="status"></span>
+          </div>
+        </div>
+      </section>
+      <noscript>Enable JavaScript to use these tools.</noscript>
+    </main>
+  </div>
+</body>
+</html>

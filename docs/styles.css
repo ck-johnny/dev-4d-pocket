@@ -1,0 +1,197 @@
+:root {
+  color-scheme: light;
+  font: 16px/1.5 system-ui, sans-serif;
+  color: #24281d;
+  background: #f5f4ee;
+  --paper: #fffefa;
+  --line: #dedfd3;
+  --muted: #565d50;
+  --green: #2d4d36;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; }
+body.popup { width: 410px; }
+[hidden] { display: none !important; }
+
+.shell {
+  width: min(100% - 44px, 730px);
+  margin: 0 auto;
+  padding-bottom: 36px;
+}
+
+.masthead {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 21px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  color: inherit;
+  font-weight: 750;
+  text-decoration: none;
+}
+
+.mark {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  background: var(--green);
+  color: white;
+  font: 700 14px ui-monospace, monospace;
+}
+
+.privacy {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--muted);
+  font-size: .8rem;
+}
+
+.privacy::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #59835b;
+}
+
+h1 {
+  margin: 39px 0 20px;
+  font-size: clamp(2.1rem, 7vw, 4rem);
+  font-weight: 730;
+  line-height: 1.05;
+  letter-spacing: -.065em;
+}
+
+.tool-nav {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 15px;
+}
+
+.tool-nav a {
+  border-radius: 7px;
+  color: var(--muted);
+  padding: 8px 11px;
+  font-size: .875rem;
+  font-weight: 650;
+  text-decoration: none;
+}
+
+.tool-nav a:hover,
+.tool-nav a[aria-current] {
+  background: #e4eadb;
+  color: #25432e;
+}
+
+.tool {
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 17px;
+  padding: clamp(17px, 4vw, 30px);
+  box-shadow: 0 4px 12px #24281d08;
+}
+
+h2 {
+  margin: 0 0 19px;
+  font-size: 1.35rem;
+  letter-spacing: -.025em;
+}
+
+label, legend { font-weight: 650; font-size: .9rem; }
+button, input, textarea { font: inherit; }
+:focus-visible { outline: 2px solid #527157; outline-offset: 3px; }
+
+.length-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 16px;
+}
+
+input[type="number"], textarea {
+  border: 1px solid #c8cdbf;
+  border-radius: 8px;
+  color: inherit;
+  background: #fff;
+  padding: 8px 11px;
+}
+
+input[type="number"] { width: 80px; }
+input[type="checkbox"] { accent-color: var(--green); margin: 0; }
+
+fieldset { border: 0; margin: 0; padding: 0; }
+legend { padding: 0; margin-bottom: 7px; }
+.choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+
+.choices label, .standalone {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 500;
+}
+
+.choices label {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px;
+}
+
+.standalone { margin: 12px 0 16px; }
+.hint { color: var(--muted); font-size: .83rem; margin: 3px 0 7px; }
+
+textarea {
+  display: block;
+  width: 100%;
+  resize: vertical;
+  font: .9rem/1.55 ui-monospace, monospace;
+  overflow-wrap: anywhere;
+}
+
+button {
+  padding: 8px 12px;
+  border-radius: 8px;
+  font-size: .875rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.primary { color: white; background: var(--green); border: 1px solid var(--green); }
+.primary:hover { background: #203d29; }
+.copy { color: var(--green); border: 1px solid #c8cdbf; background: var(--paper); }
+.copy:hover:enabled { background: #e4eadb; }
+.copy:disabled { opacity: .5; cursor: default; }
+.result { margin-top: 20px; padding-top: 14px; border-top: 1px solid var(--line); }
+.result textarea { margin-top: 5px; background: #f6f7f0; }
+
+.result-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: .8rem;
+}
+
+.popup .shell { width: calc(100% - 24px); padding-bottom: 12px; }
+.popup .masthead { padding: 10px 0; }
+.popup h1 { margin: 14px 0 10px; font-size: 1.75rem; }
+.popup .tool-nav { margin-bottom: 8px; }
+.popup .tool { padding: 12px; }
+.popup h2 { margin-bottom: 10px; }
+.popup .result { margin-top: 12px; padding-top: 9px; }
+
+@media (max-width: 340px) {
+  .shell { width: calc(100% - 22px); }
+  .tool-nav a { padding-inline: 8px; }
+}

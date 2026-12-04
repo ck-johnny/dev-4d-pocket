@@ -1,0 +1,10 @@
+{
+  "manifest_version": 3,
+  "name": "4D Pocket",
+  "description": "Generate passwords and count list items in a Chrome toolbar popup.",
+  "version": "1.0.0",
+  "action": {
+    "default_title": "4D Pocket",
+    "default_popup": "docs/index.html"
+  }
+}
