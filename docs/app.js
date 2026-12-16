@@ -7,10 +7,7 @@ const groups = {
   symbols: "!@#$%^&*()-_=+[]{};:,.<>?"
 };
 
-function generatePassword(length, selectedGroups, omitSimilar) {
-  const pools = selectedGroups.map((group) =>
-    omitSimilar ? groups[group].replace(/[0Oo1IilL]/g, "") : groups[group]
-  );
+function generatePassword(length, pools) {
   const alphabet = pools.join("");
   const poolMasks = pools.flatMap((pool, index) => Array(pool.length).fill(1 << index));
   const requiredMask = (1 << pools.length) - 1;
@@ -70,11 +67,35 @@ window.addEventListener("hashchange", showActiveTool);
 showActiveTool();
 
 const passwordForm = document.querySelector("#password-form");
+const passwordLength = document.querySelector("#length");
+const passwordWarning = document.querySelector("#password-warning");
 const passwordOutput = document.querySelector("#password-output");
 const passwordStatus = document.querySelector("#password-status");
 const passwordCopy = document.querySelector('[data-copy="password-output"]');
 
+function selectedPools() {
+  const options = new FormData(passwordForm);
+  return options.getAll("group").map((group) =>
+    options.has("omit") ? groups[group].replace(/[0Oo1IilL]/g, "") : groups[group]
+  );
+}
+
+function updatePasswordWarning() {
+  const alphabetSize = selectedPools().join("").length;
+  if (!alphabetSize || !passwordLength.validity.valid) {
+    passwordWarning.textContent = "";
+    return;
+  }
+  // Aim for at least 16 characters and roughly 80 bits before group requirements.
+  const recommended = Math.max(16, Math.ceil(80 / Math.log2(alphabetSize)));
+  passwordWarning.textContent = passwordLength.valueAsNumber < recommended
+    ? `For a stronger password with these settings, use at least ${recommended} characters.`
+    : "";
+}
+
+updatePasswordWarning();
 passwordForm.addEventListener("input", () => {
+  updatePasswordWarning();
   passwordOutput.value = "";
   passwordCopy.disabled = true;
   passwordStatus.textContent = "";
@@ -82,14 +103,13 @@ passwordForm.addEventListener("input", () => {
 
 passwordForm.addEventListener("submit", (event) => {
   event.preventDefault();
-  const options = new FormData(passwordForm);
-  const selectedGroups = options.getAll("group");
-  if (selectedGroups.length === 0) {
+  const pools = selectedPools();
+  if (pools.length === 0) {
     passwordStatus.textContent = "Select at least one character group.";
     return;
   }
-  const length = document.querySelector("#length").valueAsNumber;
-  passwordOutput.value = generatePassword(length, selectedGroups, options.has("omit"));
+  const length = passwordLength.valueAsNumber;
+  passwordOutput.value = generatePassword(length, pools);
   passwordCopy.disabled = false;
   passwordStatus.textContent = `Generated ${length} characters.`;
 });

@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Generate passwords and count list items locally in your browser.">
   <meta name="theme-color" content="#f5f4ee">
@@ -28,7 +29,7 @@
         <form id="password-form">
           <div class="length-row">
             <label for="length">Length</label>
-            <input id="length" type="number" min="4" max="128" value="20" required>
+            <input id="length" type="number" min="4" max="128" value="20" aria-describedby="password-warning" required>
           </div>
           <fieldset>
             <legend>Include</legend>
@@ -40,6 +41,7 @@
             </div>
           </fieldset>
           <label class="standalone"><input type="checkbox" name="omit"> Exclude similar characters (0, O, o, 1, I, i, l, L)</label>
+          <p id="password-warning" role="status"></p>
           <button type="submit" class="primary">Generate password</button>
         </form>
         <div class="result">

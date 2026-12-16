@@ -7,7 +7,9 @@ A static developer toolbox for GitHub Pages and a Chrome extension. Both version
 
 ## Website
 
-Open `docs/index.html` in a browser to run locally. On GitHub, set **Settings → Pages → Build and deployment** to deploy from the `main` branch and the `/docs` folder.
+[Open 4D Pocket](https://ck-johnny.github.io/dev-4d-pocket/) or open `docs/index.html` in a browser to run locally. GitHub Pages publishes the `/docs` folder from `main` over HTTPS.
+
+The generator recommends at least 16 characters, with longer passwords for smaller character sets. You can still generate shorter passwords when a service requires them.
 
 ## Chrome extension
 

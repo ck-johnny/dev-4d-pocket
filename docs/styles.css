@@ -148,6 +148,8 @@ legend { padding: 0; margin-bottom: 7px; }
 
 .standalone { margin: 12px 0 16px; }
 .hint { color: var(--muted); font-size: .83rem; margin: 3px 0 7px; }
+#password-warning { margin: 0; color: #854509; font-size: .875rem; }
+#password-warning:not(:empty) { margin-bottom: 12px; }
 
 textarea {
   display: block;
