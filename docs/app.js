@@ -278,10 +278,36 @@ const converters = {
 
 document.body.classList.toggle("popup", location.protocol === "chrome-extension:");
 
+const count = (number) => number.toLocaleString("en-US");
+
+// Result boxes grow to show all of their text. The stylesheet caps the height.
+const resultBoxes = document.querySelectorAll("textarea[readonly]");
+function fitToText(box) {
+  box.style.height = "auto";
+  // A box in a hidden tool has no height to measure. It is fitted when its tool opens.
+  if (box.scrollHeight) box.style.height = `${box.scrollHeight + 2}px`;
+}
+
+function fitResults() {
+  for (const box of resultBoxes) fitToText(box);
+}
+
 const toolLinks = document.querySelectorAll(".tool-nav a");
+const toolKey = "4d-pocket-tool";
+
+// Storage can be switched off. The tools work the same without it.
+function lastTool() {
+  try {
+    return localStorage.getItem(toolKey);
+  } catch {
+    return null;
+  }
+}
+
 function showActiveTool() {
   const targets = Array.from(toolLinks, (link) => link.getAttribute("href"));
-  const active = targets.includes(location.hash) ? location.hash : "#password";
+  // An address that names a tool wins. Otherwise the last tool opened, then the first one.
+  const active = [location.hash, lastTool(), targets[0]].find((target) => targets.includes(target));
   for (const link of toolLinks) {
     const target = link.getAttribute("href");
     const isActive = target === active;
@@ -289,17 +315,30 @@ function showActiveTool() {
     if (isActive) link.setAttribute("aria-current", "location");
     else link.removeAttribute("aria-current");
   }
+  document.title = `${document.querySelector(`${active}-title`).textContent} · 4D Pocket`;
+  // Only the tool's name is kept. Nothing typed into a tool is ever stored.
+  try {
+    localStorage.setItem(toolKey, active);
+  } catch {
+    // The next visit opens the first tool.
+  }
+  fitResults();
 }
 
 window.addEventListener("hashchange", showActiveTool);
+window.addEventListener("resize", fitResults);
 showActiveTool();
 
 const passwordForm = document.querySelector("#password-form");
 const passwordLength = document.querySelector("#length");
-const passwordWarning = document.querySelector("#password-warning");
+const lengthError = document.querySelector("#length-error");
+const passwordError = document.querySelector("#password-error");
+const passwordStrength = document.querySelector("#password-strength");
 const passwordOutput = document.querySelector("#password-output");
 const passwordStatus = document.querySelector("#password-status");
 const passwordCopy = document.querySelector('[data-copy="password-output"]');
+
+document.querySelector("#symbol-set").textContent = groups.symbols;
 
 function selectedPools() {
   const options = new FormData(passwordForm);
@@ -308,65 +347,89 @@ function selectedPools() {
   );
 }
 
-function updatePasswordWarning() {
-  const alphabetSize = selectedPools().join("").length;
-  if (!alphabetSize || !passwordLength.validity.valid) {
-    passwordWarning.textContent = "";
-    return;
+// Every change makes a new password, so an old one can never be copied by mistake.
+function updatePassword() {
+  const pools = selectedPools();
+  const length = passwordLength.valueAsNumber;
+  const lengthFits = passwordLength.validity.valid;
+  const ready = pools.length > 0 && lengthFits;
+  let strength = "";
+  let weak = false;
+  if (ready) {
+    const alphabetSize = pools.join("").length;
+    // Aim for at least 16 characters and roughly 80 bits before group requirements.
+    const recommended = Math.max(16, Math.ceil(80 / Math.log2(alphabetSize)));
+    const bits = Math.floor(length * Math.log2(alphabetSize));
+    weak = length < recommended;
+    strength = weak
+      ? `About ${bits} bits of randomness. For a stronger password with these settings, use at least ${recommended} characters.`
+      : `Strong: about ${bits} bits of randomness.`;
   }
-  // Aim for at least 16 characters and roughly 80 bits before group requirements.
-  const recommended = Math.max(16, Math.ceil(80 / Math.log2(alphabetSize)));
-  passwordWarning.textContent = passwordLength.valueAsNumber < recommended
-    ? `For a stronger password with these settings, use at least ${recommended} characters.`
-    : "";
+  passwordOutput.value = ready ? generatePassword(length, pools) : "";
+  fitToText(passwordOutput);
+  passwordStrength.textContent = strength;
+  passwordStrength.classList.toggle("warning", weak);
+  passwordError.textContent = pools.length ? "" : "Select at least one character group.";
+  lengthError.textContent = lengthFits ? "" : "Use a whole number from 4 to 128.";
+  passwordCopy.disabled = !ready;
+  passwordStatus.textContent = "";
 }
 
-updatePasswordWarning();
-passwordForm.addEventListener("input", () => {
-  updatePasswordWarning();
-  passwordOutput.value = "";
-  passwordCopy.disabled = true;
-  passwordStatus.textContent = "";
-});
-
+updatePassword();
+passwordForm.addEventListener("input", updatePassword);
 passwordForm.addEventListener("submit", (event) => {
   event.preventDefault();
-  const pools = selectedPools();
-  if (pools.length === 0) {
-    passwordStatus.textContent = "Select at least one character group.";
-    return;
-  }
-  const length = passwordLength.valueAsNumber;
-  passwordOutput.value = generatePassword(length, pools);
-  passwordCopy.disabled = false;
-  passwordStatus.textContent = `Generated ${length} characters.`;
+  updatePassword();
 });
 
 const counterForm = document.querySelector("#counter-form");
+const listInput = document.querySelector("#list-input");
+const counterSummary = document.querySelector("#counter-summary");
+const countTable = document.querySelector("#count-table");
+const countRows = document.querySelector("#count-rows");
+const countMore = document.querySelector("#count-more");
 const countOutput = document.querySelector("#count-output");
 const counterStatus = document.querySelector("#counter-status");
 const counterCopy = document.querySelector('[data-copy="count-output"]');
+// A very long list would otherwise redraw thousands of rows on every keystroke.
+const countRowLimit = 200;
 
-counterForm.addEventListener("input", () => {
-  countOutput.value = "";
-  counterCopy.disabled = true;
+function updateCounter() {
+  const { counts, total } = countItems(listInput.value, new FormData(counterForm).has("ignore-case"));
+  // Most frequent first. Ties keep the order the items first appeared in.
+  const ranked = [...counts].sort((a, b) => b[1] - a[1]).slice(0, countRowLimit);
+  countRows.replaceChildren(...ranked.map(([item, times]) => {
+    const row = document.createElement("tr");
+    for (const text of [item, count(times)]) {
+      const cell = document.createElement("td");
+      cell.textContent = text;
+      row.append(cell);
+    }
+    return row;
+  }));
+  countTable.hidden = !total;
+  counterSummary.textContent = total
+    ? `${count(total)} ${total === 1 ? "item" : "items"} · ${count(counts.size)} unique`
+    : "Counts appear here as you type.";
+  counterSummary.classList.toggle("idle", !total);
+  countMore.textContent = counts.size > countRowLimit
+    ? `The table shows the ${countRowLimit} most frequent of ${count(counts.size)}. The JSON has them all.`
+    : "";
+  countOutput.value = total ? JSON.stringify(Object.fromEntries(counts), null, 2) : "";
+  fitToText(countOutput);
+  counterCopy.disabled = !total;
   counterStatus.textContent = "";
-});
+}
 
-counterForm.addEventListener("submit", (event) => {
-  event.preventDefault();
-  const list = document.querySelector("#list-input").value;
-  const { counts, total } = countItems(list, new FormData(counterForm).has("ignore-case"));
-  countOutput.value = JSON.stringify(Object.fromEntries(counts), null, 2);
-  counterCopy.disabled = false;
-  const itemLabel = total === 1 ? "item" : "items";
-  const keyLabel = counts.size === 1 ? "key" : "keys";
-  counterStatus.textContent = `${total} ${itemLabel} · ${counts.size} unique ${keyLabel}`;
-});
+updateCounter();
+counterForm.addEventListener("input", updateCounter);
+counterForm.addEventListener("submit", (event) => event.preventDefault());
 
 const convertForm = document.querySelector("#convert-form");
 const convertInput = document.querySelector("#convert-input");
 const convertHeading = document.querySelector("#convert-heading");
+const conversionList = document.querySelector("#conversions");
+const unmatchedHeading = document.querySelector("#convert-unmatched");
 const conversions = Object.entries(converters).map(([id, converter]) => ({
   ...converter,
   row: document.querySelector(`#convert-${id}-row`),
@@ -380,7 +443,11 @@ const conversions = Object.entries(converters).map(([id, converter]) => ({
 function updateConversions() {
   const text = convertInput.value;
   const decoding = new FormData(convertForm).get("direction") === "decode";
+  let unmatched = 0;
   convertHeading.textContent = decoding ? "Decoded from" : "Encoded as";
+  // With no text, each row shows only what its format is for. This comes first, because a
+  // result box can only be fitted to its text once it is on show.
+  conversionList.classList.toggle("idle", !text);
   for (const format of conversions) {
     const convert = decoding ? format.decode : format.encode;
     let value = "";
@@ -401,12 +468,19 @@ function updateConversions() {
         note = error instanceof Unconvertible ? error.message : "This format could not be converted.";
       }
     }
+    // A format with nothing to show shrinks to its name and reason, after the ones with a result.
+    const missed = Boolean(convert && text && !value);
+    if (missed) unmatched++;
     format.row.hidden = !convert;
+    format.row.classList.toggle("unmatched", missed);
     format.output.value = value;
+    fitToText(format.output);
     format.note.textContent = note;
     format.copy.disabled = !value;
     format.status.textContent = "";
   }
+  unmatchedHeading.textContent = decoding ? "Not found in this text" : "Could not be encoded";
+  unmatchedHeading.hidden = !unmatched;
 }
 
 updateConversions();
@@ -417,6 +491,7 @@ const qrForm = document.querySelector("#qr-form");
 const qrInput = document.querySelector("#qr-input");
 const qrCanvas = document.querySelector("#qr-canvas");
 const qrNote = document.querySelector("#qr-note");
+const qrLevelNote = document.querySelector("#qr-level-note");
 const qrDownload = document.querySelector("#qr-download");
 const qrCopy = document.querySelector("#qr-copy");
 const qrStatus = document.querySelector("#qr-status");
@@ -424,6 +499,25 @@ const qrStatus = document.querySelector("#qr-status");
 const qrQuietZone = 4;
 // The preview is 300px wide. Past this many modules across, each one would be under 3px.
 const qrDenseSide = 100;
+// From the least to the most damage a code survives. Each step up holds less text.
+const qrLevels = {
+  L: { name: "Low", survives: 7, use: "Best for clean screens, and makes the smallest code." },
+  M: { name: "Medium", survives: 15, use: "A good default." },
+  Q: { name: "Quartile", survives: 25, use: "For print that may get scuffed." },
+  H: { name: "High", survives: 30, use: "For stickers, outdoor use or a logo on top." },
+};
+
+// Says which level would hold the text, or that none can.
+function tooLong(length, level) {
+  const fits = Object.keys(qrLevels).filter((other) => qrCode.capacity(other) >= length);
+  if (!fits.length) {
+    return `Too long for a QR code: ${count(length)} bytes, and the most one holds is ${count(qrCode.capacity("L"))}, at Low.`;
+  }
+  // The highest level that still fits keeps the most error correction.
+  const best = fits.at(-1);
+  return `Too long for ${qrLevels[level].name}: ${count(length)} bytes, and it holds ${count(qrCode.capacity(level))}. `
+    + `Switch to ${qrLevels[best].name}, which holds ${count(qrCode.capacity(best))}.`;
+}
 
 function drawQr({ size, modules }) {
   const scale = Math.max(4, Math.floor(640 / (size + qrQuietZone * 2)));
@@ -447,19 +541,19 @@ function drawQr({ size, modules }) {
 function updateQr() {
   const text = qrInput.value;
   const level = new FormData(qrForm).get("level") ?? "M";
+  const limit = qrCode.capacity(level);
   let code = null;
   let note = "";
+  let failed = false;
   if (text) {
     try {
       const bytes = textBytes(text);
-      const limit = qrCode.capacity(level);
-      if (bytes.length > limit) {
-        throw new Unconvertible(`Too long for a QR code at this level: ${bytes.length} bytes, and the limit is ${limit}.`);
-      }
+      if (bytes.length > limit) throw new Unconvertible(tooLong(bytes.length, level));
       code = qrCode.encode(bytes, level);
-      note = `${code.size} × ${code.size} modules for ${bytes.length} ${bytes.length === 1 ? "byte" : "bytes"}.`;
+      note = `${count(bytes.length)} of ${count(limit)} bytes used. The code is ${code.size} squares wide.`;
       if (code.size + qrQuietZone * 2 > qrDenseSide) note += " A code this dense scans best from the downloaded image.";
     } catch (error) {
+      failed = true;
       note = error instanceof Unconvertible ? error.message : "Could not make a QR code.";
     }
   }
@@ -470,6 +564,9 @@ function updateQr() {
   // A dense code is shown as wide as the page allows.
   qrCanvas.classList.toggle("dense", Boolean(code) && code.size + qrQuietZone * 2 > qrDenseSide);
   qrNote.textContent = note;
+  qrNote.classList.toggle("error", failed);
+  const { name, survives, use } = qrLevels[level];
+  qrLevelNote.textContent = `${name} still scans with about ${survives}% of the code damaged or covered. ${use} It holds up to ${count(limit)} bytes.`;
   qrDownload.disabled = !code;
   qrCopy.disabled = !code;
   qrStatus.textContent = "";
@@ -510,6 +607,15 @@ qrCopy.addEventListener("click", async () => {
     qrStatus.textContent = "Could not copy the image. Use Download PNG.";
   }
 });
+
+for (const [inputId, update] of [["list-input", updateCounter], ["convert-input", updateConversions], ["qr-input", updateQr]]) {
+  const input = document.getElementById(inputId);
+  document.querySelector(`[data-clear="${inputId}"]`).addEventListener("click", () => {
+    input.value = "";
+    update();
+    input.focus();
+  });
+}
 
 for (const button of document.querySelectorAll("[data-copy]")) {
   button.addEventListener("click", async () => {

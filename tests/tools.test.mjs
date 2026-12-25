@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash, webcrypto } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import test from "node:test";
 import { createContext, runInContext, runInNewContext } from "node:vm";
 
@@ -9,17 +9,30 @@ const qrSource = readFileSync(new URL("../docs/qr.js", import.meta.url), "utf8")
 const page = readFileSync(new URL("../docs/index.html", import.meta.url), "utf8");
 
 // Exercise the real form handlers with isolated controls and no clipboard or network.
-function openTools({ hash = "", clipboard } = {}) {
+// Pass a Map as storage to carry it from one visit to the next, or null for a browser that blocks it.
+function openTools({ hash = "", clipboard, storage = new Map() } = {}) {
   const elements = new Map();
   function element(selector) {
     if (!elements.has(selector)) {
+      const classes = new Set();
       elements.set(selector, Object.assign(new EventTarget(), {
-        value: "", fields: new URLSearchParams(),
+        value: "", fields: new URLSearchParams(), children: [],
+        classList: {
+          contains: (name) => classes.has(name),
+          toggle(name, on) { if (on) classes.add(name); else classes.delete(name); },
+        },
+        style: { setProperty(name, value) { this[name] = String(value); } },
+        focus() {},
+        replaceChildren(...nodes) { this.children = nodes; },
       }));
     }
     return elements.get(selector);
   }
   Object.assign(element("#length"), { validity: { valid: true }, valueAsNumber: 20 });
+  // Tool names are read from the real page, as the tab title is.
+  for (const [, id, name] of page.matchAll(/<h2 id="([^"]+)"[^>]*>([^<]*)<\/h2>/g)) {
+    element(`#${id}`).textContent = name;
+  }
 
   // Links and copy buttons are read from the real page, so a renamed control fails here.
   const links = [...page.match(/<nav class="tool-nav"[\s\S]*?<\/nav>/)[0].matchAll(/href="([^"]+)"/g)]
@@ -37,12 +50,6 @@ function openTools({ hash = "", clipboard } = {}) {
 
   // Like a real canvas, resizing clears what was drawn.
   const drawn = [];
-  const canvasClasses = new Set();
-  element("#qr-canvas").classList = {
-    contains: (name) => canvasClasses.has(name),
-    toggle(name, on) { if (on) canvasClasses.add(name); else canvasClasses.delete(name); },
-  };
-  element("#qr-canvas").style = { setProperty(name, value) { this[name] = String(value); } };
   let side = 0;
   Object.defineProperty(element("#qr-canvas"), "width", {
     get: () => side,
@@ -54,14 +61,20 @@ function openTools({ hash = "", clipboard } = {}) {
 
   const location = { protocol: "https:", hash };
   const window = new EventTarget();
-  const context = createContext({
+  const document = {
+    title: "",
+    body: { classList: { toggle() {} } },
+    querySelector: element,
+    querySelectorAll: (selector) => ({ ".tool-nav a": links, "[data-copy]": copyButtons })[selector] ?? [],
+    getElementById: (id) => element(`#${id}`),
+    createElement: (tagName) => ({
+      tagName, textContent: "", children: [],
+      append(...nodes) { this.children.push(...nodes); },
+    }),
+  };
+  const sandbox = {
     crypto: webcrypto,
-    document: {
-      body: { classList: { toggle() {} } },
-      querySelector: element,
-      querySelectorAll: (selector) => ({ ".tool-nav a": links, "[data-copy]": copyButtons })[selector] ?? [],
-      getElementById: (id) => element(`#${id}`),
-    },
+    document,
     FormData: class {
       constructor(form) { return form.fields; }
     },
@@ -70,33 +83,100 @@ function openTools({ hash = "", clipboard } = {}) {
     TextDecoder,
     TextEncoder,
     window,
+  };
+  // A browser that blocks storage throws as soon as the page touches it.
+  Object.defineProperty(sandbox, "localStorage", {
+    get() {
+      if (!storage) throw new Error("Storage is blocked.");
+      return { getItem: (key) => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, String(value)) };
+    },
   });
+  const context = createContext(sandbox);
   runInContext(qrSource, context);
   runInContext(source, context);
   const lookedUp = [...elements.keys()];
-  return Object.assign(element, { drawn, links, location, lookedUp, window });
+  return Object.assign(element, { document, drawn, links, location, lookedUp, storage, window });
 }
 
-test("DEV1 rejects an empty selection and invalidates the previous password on input", () => {
+test("DEV1 makes a new password on every change, and none without a character group or a valid length", () => {
   const get = openTools();
   const form = get("#password-form");
   const output = get("#password-output");
   const copy = get('[data-copy="password-output"]');
-  form.dispatchEvent(new Event("submit"));
-  assert.match(get("#password-status").textContent, /select at least one/i);
+  // Nothing is ticked in this simulated form, so the page opens with the reason and no password.
+  assert.equal(get("#password-error").textContent, "Select at least one character group.");
+  assert.equal(get("#password-strength").textContent, "");
   assert.equal(output.value, "");
+  assert.equal(copy.disabled, true);
 
   form.fields.append("group", "upper");
   form.fields.append("group", "digits");
   form.fields.set("omit", "on");
-  form.dispatchEvent(new Event("submit"));
+  form.dispatchEvent(new Event("input"));
   assert.match(output.value, /^(?=.*[A-Z])(?=.*[2-9])[A-HJ-KM-NP-Z2-9]{20}$/);
+  assert.equal(get("#password-error").textContent, "");
   assert.equal(copy.disabled, false);
 
+  // A change replaces the password at once, so the old one cannot be copied.
+  get("#password-status").textContent = "Copied.";
   get("#length").valueAsNumber = 24;
+  form.dispatchEvent(new Event("input"));
+  assert.match(output.value, /^[A-HJ-KM-NP-Z2-9]{24}$/);
+  assert.equal(get("#password-status").textContent, "");
+  assert.equal(copy.disabled, false);
+
+  // Regenerate keeps the settings and still replaces the password.
+  const previous = output.value;
+  let prevented = false;
+  form.dispatchEvent(Object.assign(new Event("submit"), { preventDefault() { prevented = true; } }));
+  assert.equal(prevented, true);
+  assert.match(output.value, /^[A-HJ-KM-NP-Z2-9]{24}$/);
+  assert.notEqual(output.value, previous);
+
+  get("#length").validity.valid = false;
   form.dispatchEvent(new Event("input"));
   assert.equal(output.value, "");
   assert.equal(copy.disabled, true);
+  assert.equal(get("#length-error").textContent, "Use a whole number from 4 to 128.");
+  assert.equal(get("#password-strength").textContent, "");
+  assert.match(page, /<input id="length" type="number" min="4" max="128" /);
+
+  get("#length").validity.valid = true;
+  form.fields.delete("group");
+  form.dispatchEvent(new Event("input"));
+  assert.equal(get("#length-error").textContent, "");
+  assert.equal(get("#password-error").textContent, "Select at least one character group.");
+  assert.equal(output.value, "");
+  assert.equal(copy.disabled, true);
+});
+
+test("DEV1 shows the symbols it uses and how strong the settings are", () => {
+  const get = openTools();
+  const form = get("#password-form");
+  const strength = get("#password-strength");
+  assert.equal(get("#symbol-set").textContent, "!@#$%^&*()-_=+[]{};:,.<>?");
+
+  // All four groups are 87 characters, so 20 of them carry 128 bits.
+  for (const group of ["upper", "lower", "digits", "symbols"]) form.fields.append("group", group);
+  form.dispatchEvent(new Event("input"));
+  assert.equal(strength.textContent, "Strong: about 128 bits of randomness.");
+  assert.equal(strength.classList.contains("warning"), false);
+
+  get("#length").valueAsNumber = 8;
+  form.dispatchEvent(new Event("input"));
+  assert.equal(strength.textContent, "About 51 bits of randomness. For a stronger password with these settings, use at least 16 characters.");
+  assert.equal(strength.classList.contains("warning"), true);
+
+  // A smaller set needs more characters to reach the same strength.
+  get("#length").valueAsNumber = 20;
+  form.fields.delete("group");
+  form.fields.append("group", "digits");
+  form.dispatchEvent(new Event("input"));
+  assert.equal(strength.textContent, "About 66 bits of randomness. For a stronger password with these settings, use at least 25 characters.");
+  get("#length").valueAsNumber = 25;
+  form.dispatchEvent(new Event("input"));
+  assert.equal(strength.textContent, "Strong: about 83 bits of randomness.");
+  assert.equal(strength.classList.contains("warning"), false);
 });
 
 test("DEV1 a four-character password includes every selected group", () => {
@@ -114,22 +194,76 @@ test("DEV1 a four-character password includes every selected group", () => {
   }
 });
 
-test("DEV2 counts trimmed entries and preserves literal JSON keys across case changes", () => {
+const countedRows = (get) => get("#count-rows").children.map((row) => row.children.map((cell) => cell.textContent));
+
+test("DEV2 counts as you type, trims entries and preserves literal JSON keys across case changes", () => {
   const get = openTools();
   const form = get("#counter-form");
   const output = get("#count-output");
-  get("#list-input").value = " A, a , A\r\n ,\n __proto__ ,";
-  form.dispatchEvent(new Event("submit"));
-  assert.deepEqual(JSON.parse(output.value), { A: 2, a: 1, ["__proto__"]: 1 });
-  assert.equal(get("#counter-status").textContent, "4 items · 3 unique keys");
+  const copy = get('[data-copy="count-output"]');
+  assert.equal(get("#counter-summary").textContent, "Counts appear here as you type.");
+  assert.equal(get("#count-table").hidden, true);
+  assert.equal(output.value, "");
+  assert.equal(copy.disabled, true);
 
+  get("#list-input").value = " A, a , A\r\n ,\n __proto__ ,";
+  form.dispatchEvent(new Event("input"));
+  assert.deepEqual(JSON.parse(output.value), { A: 2, a: 1, ["__proto__"]: 1 });
+  assert.equal(get("#counter-summary").textContent, "4 items · 3 unique");
+  assert.deepEqual(countedRows(get), [["A", "2"], ["a", "1"], ["__proto__", "1"]]);
+  assert.equal(get("#count-table").hidden, false);
+  assert.equal(copy.disabled, false);
+
+  get("#counter-status").textContent = "Copied.";
   form.fields.set("ignore-case", "on");
   form.dispatchEvent(new Event("input"));
-  assert.equal(output.value, "");
-  assert.equal(get('[data-copy="count-output"]').disabled, true);
-  form.dispatchEvent(new Event("submit"));
   assert.deepEqual(JSON.parse(output.value), { a: 3, ["__proto__"]: 1 });
-  assert.equal(get("#counter-status").textContent, "4 items · 2 unique keys");
+  assert.equal(get("#counter-summary").textContent, "4 items · 2 unique");
+  assert.deepEqual(countedRows(get), [["a", "3"], ["__proto__", "1"]]);
+  assert.equal(get("#counter-status").textContent, "");
+
+  // Separators alone are not items, so there is nothing to copy.
+  get("#list-input").value = " ,\n, ";
+  form.dispatchEvent(new Event("input"));
+  assert.equal(get("#counter-summary").textContent, "Counts appear here as you type.");
+  assert.equal(get("#counter-summary").classList.contains("idle"), true);
+  assert.equal(output.value, "");
+  assert.equal(copy.disabled, true);
+  assert.deepEqual(countedRows(get), []);
+});
+
+test("DEV2 lists the most frequent items first and keeps the JSON in the order typed", () => {
+  const get = openTools();
+  const form = get("#counter-form");
+  const output = get("#count-output");
+  get("#list-input").value = "pear, apple, fig, apple, fig, apple, plum";
+  form.dispatchEvent(new Event("input"));
+  // Equal counts stay in the order they first appeared.
+  assert.deepEqual(countedRows(get), [["apple", "3"], ["fig", "2"], ["pear", "1"], ["plum", "1"]]);
+  assert.deepEqual(Object.keys(JSON.parse(output.value)), ["pear", "apple", "fig", "plum"]);
+  assert.equal(get("#counter-summary").textContent, "7 items · 4 unique");
+  assert.equal(get("#counter-summary").classList.contains("idle"), false);
+  assert.equal(get("#count-more").textContent, "");
+
+  get("#list-input").value = "only";
+  form.dispatchEvent(new Event("input"));
+  assert.equal(get("#counter-summary").textContent, "1 item · 1 unique");
+
+  // A long list draws a bounded table, while the JSON keeps every item.
+  get("#list-input").value = `${Array.from({ length: 1205 }, (_, i) => `item${i}`).join("\n")}\nitem7`;
+  form.dispatchEvent(new Event("input"));
+  assert.equal(countedRows(get).length, 200);
+  assert.deepEqual(countedRows(get).slice(0, 2), [["item7", "2"], ["item0", "1"]]);
+  assert.equal(get("#counter-summary").textContent, "1,206 items · 1,205 unique");
+  assert.equal(get("#count-more").textContent, "The table shows the 200 most frequent of 1,205. The JSON has them all.");
+  assert.equal(Object.keys(JSON.parse(output.value)).length, 1205);
+
+  get('[data-clear="list-input"]').dispatchEvent(new Event("click"));
+  assert.equal(get("#list-input").value, "");
+  assert.equal(output.value, "");
+  assert.equal(get("#count-table").hidden, true);
+  assert.equal(get("#count-more").textContent, "");
+  assert.equal(get('[data-copy="count-output"]').disabled, true);
 });
 
 const formats = ["base64", "base64url", "url", "unicode", "hex", "hexescape", "html", "json", "jwt"];
@@ -298,6 +432,77 @@ test("DEV4 results never outlive the text or direction they came from", () => {
   assert.equal(prevented, true);
 });
 
+test("DEV4 every format says what it is for, with an example the converter really produces", () => {
+  const plain = (html) => html.replace(/&(amp|lt|gt|quot);/g, (_, name) => ({ amp: "&", lt: "<", gt: ">", quot: '"' })[name]);
+  const sample = plain(page.match(/<code id="convert-sample">([^<]*)<\/code>/)[1]);
+  assert.equal(sample, "a&b 你");
+  assert.equal(page.includes(`id="convert-input" rows="6" placeholder="a&amp;b 你"`), true);
+
+  // Each example is checked against the real converter, so the wording cannot drift from the tool.
+  const get = openTools();
+  const examples = [...page.matchAll(/<code data-example="([^"]+)"(?: data-text="([^"]*)")?>([^<]*)<\/code>/g)];
+  assert.deepEqual(examples.map(([, id]) => id), formats.filter((id) => id !== "jwt"));
+  for (const [, id, text, shown] of examples) {
+    const encoded = convert(get, text === undefined ? sample : plain(text), "encode")[id];
+    assert.equal(plain(shown), encoded, id);
+  }
+
+  for (const id of formats) {
+    // The purpose is the sentence before the example, with its markup removed.
+    const about = page.match(new RegExp(`<p class="about" id="convert-${id}-about">(.+)</p>`))[1];
+    const purpose = about.replace(/<[^>]+>/g, "").split("Example:")[0].trim();
+    assert.equal(purpose.length >= 30, true, id);
+    assert.equal(page.includes(`id="convert-${id}" rows="1" readonly spellcheck="false" aria-describedby="convert-${id}-about convert-${id}-note"`), true, id);
+  }
+});
+
+test("DEV4 a format with no result shrinks to its reason, and no text leaves only the explanations", () => {
+  const get = openTools();
+  const list = get("#conversions");
+  const heading = get("#convert-unmatched");
+  const shrunk = () => formats.filter((id) => get(`#convert-${id}-row`).classList.contains("unmatched"));
+  assert.equal(list.classList.contains("idle"), true);
+  assert.equal(heading.hidden, true);
+  assert.deepEqual(shrunk(), []);
+
+  // Base64 is the only format that reads this text. The rest keep their reason on show.
+  assert.equal(convert(get, "5L2g5aW9", "decode").base64, "你好");
+  assert.equal(list.classList.contains("idle"), false);
+  assert.deepEqual(shrunk(), ["url", "unicode", "hex", "html", "json", "jwt"]);
+  for (const id of shrunk()) assert.notEqual(get(`#convert-${id}-note`).textContent, "", id);
+  assert.equal(get("#convert-base64-row").classList.contains("unmatched"), false);
+  assert.equal(heading.hidden, false);
+  assert.equal(heading.textContent, "Not found in this text");
+
+  convert(get, "hello", "encode");
+  assert.deepEqual(shrunk(), []);
+  assert.equal(heading.hidden, true);
+
+  // A box hidden by the empty state measures nothing, so the rows must be on show before
+  // each box is fitted to its text. The fitted height adds the two border pixels.
+  get('[data-clear="convert-input"]').dispatchEvent(new Event("click"));
+  const box = get("#convert-base64");
+  Object.defineProperty(box, "scrollHeight", { get: () => (list.classList.contains("idle") ? 0 : 60) });
+  assert.equal(box.style.height, "auto");
+  convert(get, "hello", "encode");
+  assert.equal(box.style.height, "62px");
+
+  convert(get, "a\ud800b", "encode");
+  assert.deepEqual(shrunk(), ["base64", "base64url", "url", "hex", "hexescape", "html"]);
+  assert.equal(heading.hidden, false);
+  assert.equal(heading.textContent, "Could not be encoded");
+
+  get('[data-clear="convert-input"]').dispatchEvent(new Event("click"));
+  assert.equal(get("#convert-input").value, "");
+  assert.equal(list.classList.contains("idle"), true);
+  assert.deepEqual(shrunk(), []);
+  assert.equal(heading.hidden, true);
+  for (const id of formats) {
+    assert.equal(get(`#convert-${id}`).value, "", id);
+    assert.equal(get(`#convert-${id}-note`).textContent, "", id);
+  }
+});
+
 test("DEV4 a JWT shows its header and payload exactly, without checking the signature", () => {
   const get = openTools();
   const part = (json) => Buffer.from(json).toString("base64url");
@@ -423,7 +628,8 @@ test("DEV5 the tab draws the code with a quiet zone and never keeps a stale one"
   assert.equal(canvas.hidden, false);
   assert.equal(download.disabled, false);
   assert.equal(copy.disabled, false);
-  assert.equal(get("#qr-note").textContent, "21 × 21 modules for 9 bytes.");
+  assert.equal(get("#qr-note").textContent, "9 of 2,331 bytes used. The code is 21 squares wide.");
+  assert.equal(get("#qr-note").classList.contains("error"), false);
   assert.equal(canvas.classList.contains("dense"), false);
   assert.equal(canvas.style["--modules"], "29");
 
@@ -449,21 +655,23 @@ test("DEV5 the tab draws the code with a quiet zone and never keeps a stale one"
   assert.equal(download.disabled, true);
   assert.equal(copy.disabled, true);
   assert.equal(get("#qr-status").textContent, "");
-  assert.match(get("#qr-note").textContent, /2332 bytes, and the limit is 2331/);
+  assert.equal(get("#qr-note").textContent, "Too long for Medium: 2,332 bytes, and it holds 2,331. Switch to Low, which holds 2,953.");
+  assert.equal(get("#qr-note").classList.contains("error"), true);
   form.fields.set("level", "L");
   form.dispatchEvent(new Event("input"));
   assert.equal(canvas.hidden, false);
   assert.equal(canvas.width, (161 + 8) * 4);
-  assert.equal(get("#qr-note").textContent, "161 × 161 modules for 2332 bytes. A code this dense scans best from the downloaded image.");
+  assert.equal(get("#qr-note").textContent, "2,332 of 2,953 bytes used. The code is 161 squares wide. A code this dense scans best from the downloaded image.");
+  assert.equal(get("#qr-note").classList.contains("error"), false);
   assert.equal(canvas.classList.contains("dense"), true);
 
   // Size 19 is 93 modules, or 101 with its quiet zone: the first too dense for the small preview.
   form.fields.set("level", "M");
   makeCode("x".repeat(560));
-  assert.equal(get("#qr-note").textContent, "89 × 89 modules for 560 bytes.");
+  assert.equal(get("#qr-note").textContent, "560 of 2,331 bytes used. The code is 89 squares wide.");
   assert.equal(canvas.classList.contains("dense"), false);
   makeCode("x".repeat(561));
-  assert.match(get("#qr-note").textContent, /^93 × 93 modules for 561 bytes\. A code this dense/);
+  assert.match(get("#qr-note").textContent, /^561 of 2,331 bytes used\. The code is 93 squares wide\. A code this dense/);
   assert.equal(canvas.classList.contains("dense"), true);
   assert.equal(canvas.style["--modules"], "101");
 
@@ -471,10 +679,50 @@ test("DEV5 the tab draws the code with a quiet zone and never keeps a stale one"
   assert.equal(canvas.hidden, true);
   assert.equal(canvas.classList.contains("dense"), false);
   assert.match(get("#qr-note").textContent, /unpaired surrogate/);
+  assert.equal(get("#qr-note").classList.contains("error"), true);
   makeCode("");
   assert.equal(canvas.hidden, true);
   assert.equal(get("#qr-note").textContent, "");
+  assert.equal(get("#qr-note").classList.contains("error"), false);
   assert.equal(download.disabled, true);
+});
+
+test("DEV5 each error correction level says what it survives and how much it holds", () => {
+  const qrCode = runInNewContext(`${qrSource}\nqrCode`);
+  const get = openTools();
+  const form = get("#qr-form");
+  const note = () => get("#qr-level-note").textContent;
+  const choices = [...page.matchAll(/name="level" value="([LMQH])"[^>]*> (\w+) <span class="sample">(\d+)%<\/span>/g)];
+  assert.deepEqual(choices.map(([, level]) => level), qrLevels);
+  assert.equal(note(), "Medium still scans with about 15% of the code damaged or covered. A good default. It holds up to 2,331 bytes.");
+
+  // The explanation agrees with the label in the page and with the encoder's own limit.
+  let larger = Infinity;
+  for (const [, level, name, share] of choices) {
+    form.fields.set("level", level);
+    form.dispatchEvent(new Event("input"));
+    const holds = qrCode.capacity(level);
+    assert.equal(note().startsWith(`${name} still scans with about ${share}% of the code damaged or covered. `), true, level);
+    assert.equal(note().endsWith(` It holds up to ${holds.toLocaleString("en-US")} bytes.`), true, level);
+    assert.equal(holds < larger, true, level);
+    larger = holds;
+  }
+
+  // Too long for the chosen level: point to the highest level that still fits.
+  get("#qr-input").value = "x".repeat(1300);
+  form.dispatchEvent(new Event("input"));
+  assert.equal(get("#qr-note").textContent, "Too long for High: 1,300 bytes, and it holds 1,273. Switch to Quartile, which holds 1,663.");
+  get("#qr-input").value = "x".repeat(2954);
+  form.dispatchEvent(new Event("input"));
+  assert.equal(get("#qr-note").textContent, "Too long for a QR code: 2,954 bytes, and the most one holds is 2,953, at Low.");
+  assert.equal(get("#qr-note").classList.contains("error"), true);
+  assert.equal(get("#qr-canvas").hidden, true);
+
+  get('[data-clear="qr-input"]').dispatchEvent(new Event("click"));
+  assert.equal(get("#qr-input").value, "");
+  assert.equal(get("#qr-note").textContent, "");
+  assert.equal(get("#qr-note").classList.contains("error"), false);
+  assert.equal(get("#qr-download").disabled, true);
 });
 
 test("DEV5 a failed image copy or download says so", async () => {
@@ -491,19 +739,75 @@ test("DEV5 a failed image copy or download says so", async () => {
   assert.equal(get("#qr-status").textContent, "Could not save the image.");
 });
 
-test("DEV3 each tab shows only its own tool and an unknown address falls back to the password tool", () => {
-  const get = openTools({ hash: "#convert" });
-  const tools = get.links.map((link) => link.getAttribute("href"));
-  assert.deepEqual(tools, ["#password", "#counter", "#convert", "#qr"]);
-  const shown = () => tools.filter((tool) => !get(tool).hidden);
-  const current = () => get.links.filter((link) => link.attributes["aria-current"]).map((link) => link.getAttribute("href"));
-  assert.deepEqual([shown(), current()], [["#convert"], ["#convert"]]);
+const toolNames = ["#password", "#counter", "#convert", "#qr"];
+const shownTools = (get) => toolNames.filter((tool) => !get(tool).hidden);
+const currentTools = (get) => get.links.filter((link) => link.attributes["aria-current"]).map((link) => link.getAttribute("href"));
 
-  for (const [hash, expected] of [["#qr", "#qr"], ["#counter", "#counter"], ["#nowhere", "#password"], ["", "#password"], ["#password", "#password"]]) {
+test("DEV3 each tab shows only its own tool and an unknown address reopens the last tool", () => {
+  const get = openTools({ hash: "#convert" });
+  assert.deepEqual(get.links.map((link) => link.getAttribute("href")), toolNames);
+  assert.deepEqual([shownTools(get), currentTools(get)], [["#convert"], ["#convert"]]);
+  assert.equal(get.document.title, "Encode / decode · 4D Pocket");
+
+  for (const [hash, expected] of [["#qr", "#qr"], ["#counter", "#counter"], ["#nowhere", "#counter"], ["", "#counter"], ["#password", "#password"]]) {
     get.location.hash = hash;
     get.window.dispatchEvent(new Event("hashchange"));
-    assert.deepEqual([shown(), current()], [[expected], [expected]], hash);
+    assert.deepEqual([shownTools(get), currentTools(get)], [[expected], [expected]], hash);
   }
+  assert.equal(get.document.title, "Password generator · 4D Pocket");
+
+  // On a first visit there is no last tool, so the first one opens.
+  for (const hash of ["", "#nowhere"]) {
+    const first = openTools({ hash });
+    assert.deepEqual([shownTools(first), currentTools(first)], [["#password"], ["#password"]], hash);
+  }
+});
+
+test("DEV3 only the name of the last tool is remembered, and a browser that blocks storage still works", () => {
+  const storage = new Map();
+  let get = openTools({ hash: "#qr", storage });
+  assert.deepEqual([...storage], [["4d-pocket-tool", "#qr"]]);
+
+  // Whatever is typed or generated stays out of storage.
+  get("#password-form").fields.append("group", "lower");
+  get("#password-form").dispatchEvent(new Event("input"));
+  get("#list-input").value = "secret, secret";
+  get("#counter-form").dispatchEvent(new Event("input"));
+  convert(get, "secret", "encode");
+  get("#qr-input").value = "secret";
+  get("#qr-form").dispatchEvent(new Event("input"));
+  assert.deepEqual([...storage], [["4d-pocket-tool", "#qr"]]);
+
+  // The next visit has no address, so it reopens that tool. An address that names a tool still wins.
+  get = openTools({ storage });
+  assert.deepEqual([shownTools(get), currentTools(get)], [["#qr"], ["#qr"]]);
+  assert.equal(get.document.title, "QR code · 4D Pocket");
+  get = openTools({ hash: "#counter", storage });
+  assert.deepEqual(shownTools(get), ["#counter"]);
+  assert.deepEqual([...storage], [["4d-pocket-tool", "#counter"]]);
+
+  // A remembered name that is no longer a tool is ignored.
+  storage.set("4d-pocket-tool", "#removed");
+  assert.deepEqual(shownTools(openTools({ storage })), ["#password"]);
+
+  get = openTools({ storage: null });
+  assert.deepEqual([shownTools(get), currentTools(get)], [["#password"], ["#password"]]);
+  get.location.hash = "#convert";
+  get.window.dispatchEvent(new Event("hashchange"));
+  assert.deepEqual(shownTools(get), ["#convert"]);
+  assert.equal(convert(get, "hi", "encode").base64, "aGk=");
+});
+
+test("DEV3 the page loads only its own files and says what stays on the device", () => {
+  assert.equal(page.includes(`<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">`), true);
+  const loaded = [...page.matchAll(/<(?:link|script|img)\b[^>]*\b(?:href|src)="([^"]+)"/g)].map(([, address]) => address);
+  assert.deepEqual(loaded, ["./icon-32.png", "./icon.svg", "./icon-180.png", "./styles.css", "./qr.js", "./app.js"]);
+  for (const address of loaded) {
+    assert.equal(existsSync(new URL(`../docs/${address}`, import.meta.url)), true, address);
+  }
+  assert.doesNotMatch(page, /<style|\sstyle="|\son[a-z]+="|<script(?![^>]*\ssrc=)/);
+  assert.doesNotMatch(readFileSync(new URL("../docs/styles.css", import.meta.url), "utf8"), /url\(|@import/);
+  assert.match(page, /<summary>Runs locally<\/summary>\s*<p>[^<]*Nothing you type is sent or saved\. Only the name of the last tool you opened is remembered/);
 });
 
 test("DEV3 the page has every control the script looks up, on both surfaces", () => {

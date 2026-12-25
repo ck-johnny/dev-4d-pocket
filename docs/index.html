@@ -2,11 +2,16 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Generate passwords, count list items, convert text encodings and make QR codes locally in your browser.">
-  <meta name="theme-color" content="#f5f4ee">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#f5f4ee" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#141711" media="(prefers-color-scheme: dark)">
   <title>4D Pocket · Developer tools</title>
+  <link rel="icon" href="./icon-32.png" sizes="32x32" type="image/png">
+  <link rel="icon" href="./icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="./icon-180.png">
   <link rel="stylesheet" href="./styles.css">
   <script src="./qr.js" defer></script>
   <script src="./app.js" defer></script>
@@ -15,194 +20,248 @@
   <div class="shell">
     <header class="masthead">
       <a class="brand" href="#password"><span class="mark" aria-hidden="true">4D</span> Pocket</a>
-      <span class="privacy">Runs locally</span>
+      <nav class="tool-nav" aria-label="Tools">
+        <a href="#password" aria-current="location"><span class="full">Password generator</span><span class="short">Password</span></a>
+        <a href="#counter"><span class="full">List counter</span><span class="short">Counter</span></a>
+        <a href="#convert"><span class="full">Encode / decode</span><span class="short">Convert</span></a>
+        <a href="#qr"><span class="full">QR code</span><span class="short">QR</span></a>
+      </nav>
+      <details class="privacy">
+        <summary>Runs locally</summary>
+        <p>Everything is worked out inside this browser tab. Nothing you type is sent or saved. Only the name of the last tool you opened is remembered, on this device.</p>
+      </details>
     </header>
 
     <main>
-      <h1>Developer tools</h1>
-      <nav class="tool-nav" aria-label="Tools">
-        <a href="#password" aria-current="location">Password generator</a>
-        <a href="#counter">List counter</a>
-        <a href="#convert">Encode / decode</a>
-        <a href="#qr">QR code</a>
-      </nav>
+      <h1 class="visually-hidden">Developer tools</h1>
 
       <section id="password" class="tool" aria-labelledby="password-title">
-        <h2 id="password-title">Password generator</h2>
-        <form id="password-form">
-          <div class="length-row">
-            <label for="length">Length</label>
-            <input id="length" type="number" min="4" max="128" value="20" aria-describedby="password-warning" required>
-          </div>
-          <fieldset>
-            <legend>Include</legend>
-            <div class="choices">
-              <label><input type="checkbox" name="group" value="upper" checked> Uppercase</label>
-              <label><input type="checkbox" name="group" value="lower" checked> Lowercase</label>
-              <label><input type="checkbox" name="group" value="digits" checked> Numbers</label>
-              <label><input type="checkbox" name="group" value="symbols" checked> Symbols</label>
+        <h2 id="password-title" class="visually-hidden">Password generator</h2>
+        <p class="lede">A random password, made in this browser. It changes whenever a setting does.</p>
+        <form id="password-form" class="panes">
+          <div class="pane result">
+            <label for="password-output">Password</label>
+            <textarea id="password-output" class="big" rows="1" readonly spellcheck="false" autocomplete="off" aria-describedby="password-strength"></textarea>
+            <p class="note" id="password-strength"></p>
+            <div class="result-actions">
+              <button type="button" class="primary" data-copy="password-output" disabled>Copy password</button>
+              <span id="password-status" role="status"></span>
+              <button type="submit" class="copy">Regenerate</button>
             </div>
-          </fieldset>
-          <label class="standalone"><input type="checkbox" name="omit"> Exclude similar characters (0, O, o, 1, I, i, l, L)</label>
-          <p id="password-warning" role="status"></p>
-          <button type="submit" class="primary">Generate password</button>
-        </form>
-        <div class="result">
-          <label for="password-output">Generated password</label>
-          <textarea id="password-output" rows="2" readonly spellcheck="false" autocomplete="off"></textarea>
-          <div class="result-actions">
-            <button type="button" class="copy" data-copy="password-output" disabled>Copy password</button>
-            <span id="password-status" role="status"></span>
           </div>
-        </div>
+          <div class="pane options">
+            <div class="length-row">
+              <label for="length">Length</label>
+              <input id="length" type="number" min="4" max="128" value="20" aria-describedby="length-hint length-error" required>
+              <span class="hint" id="length-hint">4 to 128 characters</span>
+            </div>
+            <p class="note error" id="length-error" role="status"></p>
+            <fieldset>
+              <legend>Include</legend>
+              <div class="choices">
+                <label><input type="checkbox" name="group" value="upper" checked> Uppercase <span class="sample">A to Z</span></label>
+                <label><input type="checkbox" name="group" value="lower" checked> Lowercase <span class="sample">a to z</span></label>
+                <label><input type="checkbox" name="group" value="digits" checked> Numbers <span class="sample">0 to 9</span></label>
+                <label><input type="checkbox" name="group" value="symbols" checked> Symbols <span class="sample" id="symbol-set"></span></label>
+              </div>
+              <p class="note error" id="password-error" role="status"></p>
+            </fieldset>
+            <label class="standalone"><input type="checkbox" name="omit"> Exclude similar characters (0, O, o, 1, I, i, l, L)</label>
+          </div>
+        </form>
       </section>
 
       <section id="counter" class="tool" aria-labelledby="counter-title" hidden>
-        <h2 id="counter-title">List counter</h2>
-        <form id="counter-form">
-          <label for="list-input">List items</label>
-          <p class="hint" id="list-hint">Separate items with commas or line breaks. Blank items are skipped.</p>
-          <textarea id="list-input" rows="4" placeholder="apple, apple, banana" aria-describedby="list-hint" spellcheck="false"></textarea>
-          <label class="standalone"><input type="checkbox" name="ignore-case"> Ignore case</label>
-          <button type="submit" class="primary">Count items</button>
-        </form>
-        <div class="result">
-          <label for="count-output">JSON counts</label>
-          <textarea id="count-output" rows="5" readonly spellcheck="false"></textarea>
-          <div class="result-actions">
-            <button type="button" class="copy" data-copy="count-output" disabled>Copy JSON</button>
-            <span id="counter-status" role="status"></span>
+        <h2 id="counter-title" class="visually-hidden">List counter</h2>
+        <p class="lede">Count how often each item appears in a list.</p>
+        <form id="counter-form" class="panes" autocomplete="off">
+          <div class="pane">
+            <div class="field-head">
+              <label for="list-input">List items</label>
+              <button type="button" class="quiet" data-clear="list-input">Clear</button>
+            </div>
+            <p class="hint" id="list-hint">Separate items with commas or line breaks. Blank items are skipped.</p>
+            <textarea id="list-input" rows="8" placeholder="apple, apple, banana" aria-describedby="list-hint" spellcheck="false"></textarea>
+            <label class="standalone"><input type="checkbox" name="ignore-case"> Ignore case, so Apple and apple count together</label>
           </div>
-        </div>
+          <div class="pane result">
+            <p class="headline" id="counter-summary"></p>
+            <div class="table-wrap" id="count-table" hidden>
+              <table>
+                <thead>
+                  <tr><th scope="col">Item</th><th scope="col" class="number">Count</th></tr>
+                </thead>
+                <tbody id="count-rows"></tbody>
+              </table>
+            </div>
+            <p class="note" id="count-more"></p>
+            <div class="conversion">
+              <label for="count-output">JSON counts</label>
+              <div class="result-actions">
+                <button type="button" class="copy" data-copy="count-output" disabled>Copy JSON</button>
+                <span id="counter-status" role="status"></span>
+              </div>
+              <textarea id="count-output" rows="2" readonly spellcheck="false"></textarea>
+            </div>
+          </div>
+        </form>
       </section>
 
       <section id="convert" class="tool" aria-labelledby="convert-title" hidden>
-        <h2 id="convert-title">Encode / decode</h2>
-        <form id="convert-form" autocomplete="off">
-          <label for="convert-input">Text</label>
-          <p class="hint" id="convert-hint">Paste once. Every format updates as you type.</p>
-          <textarea id="convert-input" rows="4" placeholder="你好 or 5L2g5aW9" aria-describedby="convert-hint" spellcheck="false"></textarea>
-          <fieldset class="options">
-            <legend>Direction</legend>
-            <div class="choices">
-              <label><input type="radio" name="direction" value="encode" checked> Encode</label>
-              <label><input type="radio" name="direction" value="decode"> Decode</label>
-            </div>
-          </fieldset>
-        </form>
-        <div class="result">
-          <h3 id="convert-heading">Encoded as</h3>
-          <div class="conversions">
-            <div class="conversion" id="convert-base64-row">
-              <label for="convert-base64">Base64</label>
-              <div class="result-actions">
-                <button type="button" class="copy" data-copy="convert-base64" aria-label="Copy Base64" disabled>Copy</button>
-                <span id="convert-base64-status" role="status"></span>
+        <h2 id="convert-title" class="visually-hidden">Encode / decode</h2>
+        <p class="lede">Turn text into every common encoding at once, or read encoded text back.</p>
+        <form id="convert-form" class="panes" autocomplete="off">
+          <div class="pane sticky">
+            <fieldset>
+              <legend class="visually-hidden">Direction</legend>
+              <div class="segments">
+                <label><input type="radio" name="direction" value="encode" checked> Encode</label>
+                <label><input type="radio" name="direction" value="decode"> Decode</label>
               </div>
-              <textarea id="convert-base64" rows="2" readonly spellcheck="false" aria-describedby="convert-base64-note"></textarea>
-              <p class="note" id="convert-base64-note"></p>
+            </fieldset>
+            <div class="field-head">
+              <label for="convert-input">Text</label>
+              <button type="button" class="quiet" data-clear="convert-input">Clear</button>
             </div>
-            <div class="conversion" id="convert-base64url-row">
-              <label for="convert-base64url">Base64URL</label>
-              <div class="result-actions">
-                <button type="button" class="copy" data-copy="convert-base64url" aria-label="Copy Base64URL" disabled>Copy</button>
-                <span id="convert-base64url-status" role="status"></span>
+            <p class="hint" id="convert-hint">Paste once. Every format updates as you type. Decode also reads a JWT.</p>
+            <textarea id="convert-input" rows="6" placeholder="a&amp;b 你" aria-describedby="convert-hint" spellcheck="false"></textarea>
+          </div>
+          <div class="pane result">
+            <h3 id="convert-heading">Encoded as</h3>
+            <p class="hint">Each example is the text <code id="convert-sample">a&amp;b 你</code> in that format.</p>
+            <div class="conversions" id="conversions">
+              <div class="conversion" id="convert-base64-row">
+                <label for="convert-base64">Base64</label>
+                <div class="result-actions">
+                  <button type="button" class="copy" data-copy="convert-base64" aria-label="Copy Base64" disabled>Copy</button>
+                  <span id="convert-base64-status" role="status"></span>
+                </div>
+                <p class="about" id="convert-base64-about">Carries text or bytes through JSON, email, <code>data:</code> links and auth headers. Decode also reads Base64URL. Example: <code data-example="base64">YSZiIOS9oA==</code></p>
+                <textarea id="convert-base64" rows="1" readonly spellcheck="false" aria-describedby="convert-base64-about convert-base64-note"></textarea>
+                <p class="note" id="convert-base64-note"></p>
               </div>
-              <textarea id="convert-base64url" rows="2" readonly spellcheck="false" aria-describedby="convert-base64url-note"></textarea>
-              <p class="note" id="convert-base64url-note"></p>
-            </div>
-            <div class="conversion" id="convert-url-row">
-              <label for="convert-url">URL percent-encoding</label>
-              <div class="result-actions">
-                <button type="button" class="copy" data-copy="convert-url" aria-label="Copy URL percent-encoding" disabled>Copy</button>
-                <span id="convert-url-status" role="status"></span>
+              <div class="conversion" id="convert-base64url-row">
+                <label for="convert-base64url">Base64URL</label>
+                <div class="result-actions">
+                  <button type="button" class="copy" data-copy="convert-base64url" aria-label="Copy Base64URL" disabled>Copy</button>
+                  <span id="convert-base64url-status" role="status"></span>
+                </div>
+                <p class="about" id="convert-base64url-about">Base64 that is safe in links and file names, with no padding. Used inside JWTs. Example: <code data-example="base64url">YSZiIOS9oA</code></p>
+                <textarea id="convert-base64url" rows="1" readonly spellcheck="false" aria-describedby="convert-base64url-about convert-base64url-note"></textarea>
+                <p class="note" id="convert-base64url-note"></p>
               </div>
-              <textarea id="convert-url" rows="2" readonly spellcheck="false" aria-describedby="convert-url-note"></textarea>
-              <p class="note" id="convert-url-note"></p>
-            </div>
-            <div class="conversion" id="convert-unicode-row">
-              <label for="convert-unicode">Unicode escape</label>
-              <div class="result-actions">
-                <button type="button" class="copy" data-copy="convert-unicode" aria-label="Copy Unicode escape" disabled>Copy</button>
-                <span id="convert-unicode-status" role="status"></span>
+              <div class="conversion" id="convert-url-row">
+                <label for="convert-url">URL percent-encoding</label>
+                <div class="result-actions">
+                  <button type="button" class="copy" data-copy="convert-url" aria-label="Copy URL percent-encoding" disabled>Copy</button>
+                  <span id="convert-url-status" role="status"></span>
+                </div>
+                <p class="about" id="convert-url-about">For one query value or path part, so it also encodes <code>/ ? &amp; =</code>. Do not run a whole link through it. Example: <code data-example="url">a%26b%20%E4%BD%A0</code></p>
+                <textarea id="convert-url" rows="1" readonly spellcheck="false" aria-describedby="convert-url-about convert-url-note"></textarea>
+                <p class="note" id="convert-url-note"></p>
               </div>
-              <textarea id="convert-unicode" rows="2" readonly spellcheck="false" aria-describedby="convert-unicode-note"></textarea>
-              <p class="note" id="convert-unicode-note"></p>
-            </div>
-            <div class="conversion" id="convert-hex-row">
-              <label for="convert-hex">UTF-8 bytes, hex</label>
-              <div class="result-actions">
-                <button type="button" class="copy" data-copy="convert-hex" aria-label="Copy UTF-8 bytes, hex" disabled>Copy</button>
-                <span id="convert-hex-status" role="status"></span>
+              <div class="conversion" id="convert-unicode-row">
+                <label for="convert-unicode">Unicode escape</label>
+                <div class="result-actions">
+                  <button type="button" class="copy" data-copy="convert-unicode" aria-label="Copy Unicode escape" disabled>Copy</button>
+                  <span id="convert-unicode-status" role="status"></span>
+                </div>
+                <p class="about" id="convert-unicode-about">Writes non-English characters as <code>\u</code> codes for JavaScript, JSON or Java source. An emoji becomes two codes. Example: <code data-example="unicode">a&amp;b \u4f60</code></p>
+                <textarea id="convert-unicode" rows="1" readonly spellcheck="false" aria-describedby="convert-unicode-about convert-unicode-note"></textarea>
+                <p class="note" id="convert-unicode-note"></p>
               </div>
-              <textarea id="convert-hex" rows="2" readonly spellcheck="false" aria-describedby="convert-hex-note"></textarea>
-              <p class="note" id="convert-hex-note"></p>
-            </div>
-            <div class="conversion" id="convert-hexescape-row">
-              <label for="convert-hexescape">UTF-8 bytes, \x escapes</label>
-              <div class="result-actions">
-                <button type="button" class="copy" data-copy="convert-hexescape" aria-label="Copy UTF-8 bytes, \x escapes" disabled>Copy</button>
-                <span id="convert-hexescape-status" role="status"></span>
+              <div class="conversion" id="convert-hex-row">
+                <label for="convert-hex">UTF-8 bytes, hex</label>
+                <div class="result-actions">
+                  <button type="button" class="copy" data-copy="convert-hex" aria-label="Copy UTF-8 bytes, hex" disabled>Copy</button>
+                  <span id="convert-hex-status" role="status"></span>
+                </div>
+                <p class="about" id="convert-hex-about">Shows the exact bytes, to compare with a hex dump or a database. Decode also reads the <code>\x</code> and <code>0x</code> forms. Example: <code data-example="hex">61 26 62 20 e4 bd a0</code></p>
+                <textarea id="convert-hex" rows="1" readonly spellcheck="false" aria-describedby="convert-hex-about convert-hex-note"></textarea>
+                <p class="note" id="convert-hex-note"></p>
               </div>
-              <textarea id="convert-hexescape" rows="2" readonly spellcheck="false" aria-describedby="convert-hexescape-note"></textarea>
-              <p class="note" id="convert-hexescape-note"></p>
-            </div>
-            <div class="conversion" id="convert-html-row">
-              <label for="convert-html">HTML entities</label>
-              <div class="result-actions">
-                <button type="button" class="copy" data-copy="convert-html" aria-label="Copy HTML entities" disabled>Copy</button>
-                <span id="convert-html-status" role="status"></span>
+              <div class="conversion" id="convert-hexescape-row">
+                <label for="convert-hexescape">UTF-8 bytes, \x escapes</label>
+                <div class="result-actions">
+                  <button type="button" class="copy" data-copy="convert-hexescape" aria-label="Copy UTF-8 bytes, \x escapes" disabled>Copy</button>
+                  <span id="convert-hexescape-status" role="status"></span>
+                </div>
+                <p class="about" id="convert-hexescape-about">A byte string for C, Python or shell <code>printf</code>. Example: <code data-example="hexescape">\x61\x26\x62\x20\xe4\xbd\xa0</code></p>
+                <textarea id="convert-hexescape" rows="1" readonly spellcheck="false" aria-describedby="convert-hexescape-about convert-hexescape-note"></textarea>
+                <p class="note" id="convert-hexescape-note"></p>
               </div>
-              <textarea id="convert-html" rows="2" readonly spellcheck="false" aria-describedby="convert-html-note"></textarea>
-              <p class="note" id="convert-html-note"></p>
-            </div>
-            <div class="conversion" id="convert-json-row">
-              <label for="convert-json">JSON string</label>
-              <div class="result-actions">
-                <button type="button" class="copy" data-copy="convert-json" aria-label="Copy JSON string" disabled>Copy</button>
-                <span id="convert-json-status" role="status"></span>
+              <div class="conversion" id="convert-html-row">
+                <label for="convert-html">HTML entities</label>
+                <div class="result-actions">
+                  <button type="button" class="copy" data-copy="convert-html" aria-label="Copy HTML entities" disabled>Copy</button>
+                  <span id="convert-html-status" role="status"></span>
+                </div>
+                <p class="about" id="convert-html-about">Shows text on a web page without it being read as markup. Example: <code data-example="html">a&amp;amp;b &amp;#x4F60;</code></p>
+                <textarea id="convert-html" rows="1" readonly spellcheck="false" aria-describedby="convert-html-about convert-html-note"></textarea>
+                <p class="note" id="convert-html-note"></p>
               </div>
-              <textarea id="convert-json" rows="2" readonly spellcheck="false" aria-describedby="convert-json-note"></textarea>
-              <p class="note" id="convert-json-note"></p>
-            </div>
-            <div class="conversion" id="convert-jwt-row" hidden>
-              <label for="convert-jwt">JWT header and payload</label>
-              <div class="result-actions">
-                <button type="button" class="copy" data-copy="convert-jwt" aria-label="Copy JWT header and payload" disabled>Copy</button>
-                <span id="convert-jwt-status" role="status"></span>
+              <div class="conversion" id="convert-json-row">
+                <label for="convert-json">JSON string</label>
+                <div class="result-actions">
+                  <button type="button" class="copy" data-copy="convert-json" aria-label="Copy JSON string" disabled>Copy</button>
+                  <span id="convert-json-status" role="status"></span>
+                </div>
+                <p class="about" id="convert-json-about">Quoted and escaped, ready to paste as a JSON value. Example: <code>say "hi"</code> becomes <code data-example="json" data-text="say &quot;hi&quot;">"say \"hi\""</code></p>
+                <textarea id="convert-json" rows="1" readonly spellcheck="false" aria-describedby="convert-json-about convert-json-note"></textarea>
+                <p class="note" id="convert-json-note"></p>
               </div>
-              <textarea id="convert-jwt" rows="2" readonly spellcheck="false" aria-describedby="convert-jwt-note"></textarea>
-              <p class="note" id="convert-jwt-note"></p>
+              <div class="conversion" id="convert-jwt-row" hidden>
+                <label for="convert-jwt">JWT header and payload</label>
+                <div class="result-actions">
+                  <button type="button" class="copy" data-copy="convert-jwt" aria-label="Copy JWT header and payload" disabled>Copy</button>
+                  <span id="convert-jwt-status" role="status"></span>
+                </div>
+                <p class="about" id="convert-jwt-about">Reads the header and payload of a login token: three parts joined by dots, usually starting <code>eyJ</code>.</p>
+                <textarea id="convert-jwt" rows="1" readonly spellcheck="false" aria-describedby="convert-jwt-about convert-jwt-note"></textarea>
+                <p class="note" id="convert-jwt-note"></p>
+              </div>
+              <p class="unmatched-heading" id="convert-unmatched" hidden></p>
             </div>
           </div>
-        </div>
+        </form>
       </section>
 
       <section id="qr" class="tool" aria-labelledby="qr-title" hidden>
-        <h2 id="qr-title">QR code</h2>
-        <form id="qr-form" autocomplete="off">
-          <label for="qr-input">Text or link</label>
-          <p class="hint" id="qr-hint">The code updates as you type.</p>
-          <textarea id="qr-input" rows="3" placeholder="https://example.com" aria-describedby="qr-hint qr-note" spellcheck="false"></textarea>
-          <fieldset class="options">
-            <legend>Error correction</legend>
-            <div class="choices">
-              <label><input type="radio" name="level" value="L"> Low (7%)</label>
-              <label><input type="radio" name="level" value="M" checked> Medium (15%)</label>
-              <label><input type="radio" name="level" value="Q"> Quartile (25%)</label>
-              <label><input type="radio" name="level" value="H"> High (30%)</label>
+        <h2 id="qr-title" class="visually-hidden">QR code</h2>
+        <p class="lede">Turn text or a link into a QR code to scan with a phone.</p>
+        <form id="qr-form" class="panes" autocomplete="off">
+          <div class="pane input">
+            <div class="field-head">
+              <label for="qr-input">Text or link</label>
+              <button type="button" class="quiet" data-clear="qr-input">Clear</button>
             </div>
-          </fieldset>
-        </form>
-        <div class="result">
-          <canvas id="qr-canvas" width="0" height="0" role="img" aria-label="QR code for the text above" hidden></canvas>
-          <p class="note" id="qr-note"></p>
-          <div class="result-actions">
-            <button type="button" class="copy" id="qr-download" disabled>Download PNG</button>
-            <button type="button" class="copy" id="qr-copy" disabled>Copy image</button>
-            <span id="qr-status" role="status"></span>
+            <p class="hint" id="qr-hint">The code updates as you type. Most Chinese characters take three bytes and emoji four.</p>
+            <textarea id="qr-input" rows="4" placeholder="https://example.com" aria-describedby="qr-hint qr-note" spellcheck="false"></textarea>
           </div>
-        </div>
+          <div class="pane result">
+            <canvas id="qr-canvas" width="0" height="0" role="img" aria-label="QR code for the text above" hidden></canvas>
+            <p class="qr-empty">Your code appears here.</p>
+            <p class="note" id="qr-note"></p>
+            <div class="result-actions">
+              <button type="button" class="primary" id="qr-download" disabled>Download PNG</button>
+              <button type="button" class="copy" id="qr-copy" disabled>Copy image</button>
+              <span id="qr-status" role="status"></span>
+            </div>
+          </div>
+          <div class="pane options">
+            <fieldset>
+              <legend>Error correction</legend>
+              <p class="hint" id="qr-level-hint">How much of the code can be dirty, torn or covered and still scan. A higher level makes a bigger code that holds less text.</p>
+              <div class="segments">
+                <label><input type="radio" name="level" value="L" aria-describedby="qr-level-hint qr-level-note"> Low <span class="sample">7%</span></label>
+                <label><input type="radio" name="level" value="M" aria-describedby="qr-level-hint qr-level-note" checked> Medium <span class="sample">15%</span></label>
+                <label><input type="radio" name="level" value="Q" aria-describedby="qr-level-hint qr-level-note"> Quartile <span class="sample">25%</span></label>
+                <label><input type="radio" name="level" value="H" aria-describedby="qr-level-hint qr-level-note"> High <span class="sample">30%</span></label>
+              </div>
+              <p class="note" id="qr-level-note"></p>
+            </fieldset>
+          </div>
+        </form>
       </section>
       <noscript>Enable JavaScript to use these tools.</noscript>
     </main>
