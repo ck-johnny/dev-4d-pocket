@@ -4,10 +4,11 @@
   <meta charset="utf-8">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Generate passwords and count list items locally in your browser.">
+  <meta name="description" content="Generate passwords, count list items, convert text encodings and make QR codes locally in your browser.">
   <meta name="theme-color" content="#f5f4ee">
   <title>4D Pocket · Developer tools</title>
   <link rel="stylesheet" href="./styles.css">
+  <script src="./qr.js" defer></script>
   <script src="./app.js" defer></script>
 </head>
 <body>
@@ -22,6 +23,8 @@
       <nav class="tool-nav" aria-label="Tools">
         <a href="#password" aria-current="location">Password generator</a>
         <a href="#counter">List counter</a>
+        <a href="#convert">Encode / decode</a>
+        <a href="#qr">QR code</a>
       </nav>
 
       <section id="password" class="tool" aria-labelledby="password-title">
@@ -69,6 +72,135 @@
           <div class="result-actions">
             <button type="button" class="copy" data-copy="count-output" disabled>Copy JSON</button>
             <span id="counter-status" role="status"></span>
+          </div>
+        </div>
+      </section>
+
+      <section id="convert" class="tool" aria-labelledby="convert-title" hidden>
+        <h2 id="convert-title">Encode / decode</h2>
+        <form id="convert-form" autocomplete="off">
+          <label for="convert-input">Text</label>
+          <p class="hint" id="convert-hint">Paste once. Every format updates as you type.</p>
+          <textarea id="convert-input" rows="4" placeholder="你好 or 5L2g5aW9" aria-describedby="convert-hint" spellcheck="false"></textarea>
+          <fieldset class="options">
+            <legend>Direction</legend>
+            <div class="choices">
+              <label><input type="radio" name="direction" value="encode" checked> Encode</label>
+              <label><input type="radio" name="direction" value="decode"> Decode</label>
+            </div>
+          </fieldset>
+        </form>
+        <div class="result">
+          <h3 id="convert-heading">Encoded as</h3>
+          <div class="conversions">
+            <div class="conversion" id="convert-base64-row">
+              <label for="convert-base64">Base64</label>
+              <div class="result-actions">
+                <button type="button" class="copy" data-copy="convert-base64" aria-label="Copy Base64" disabled>Copy</button>
+                <span id="convert-base64-status" role="status"></span>
+              </div>
+              <textarea id="convert-base64" rows="2" readonly spellcheck="false" aria-describedby="convert-base64-note"></textarea>
+              <p class="note" id="convert-base64-note"></p>
+            </div>
+            <div class="conversion" id="convert-base64url-row">
+              <label for="convert-base64url">Base64URL</label>
+              <div class="result-actions">
+                <button type="button" class="copy" data-copy="convert-base64url" aria-label="Copy Base64URL" disabled>Copy</button>
+                <span id="convert-base64url-status" role="status"></span>
+              </div>
+              <textarea id="convert-base64url" rows="2" readonly spellcheck="false" aria-describedby="convert-base64url-note"></textarea>
+              <p class="note" id="convert-base64url-note"></p>
+            </div>
+            <div class="conversion" id="convert-url-row">
+              <label for="convert-url">URL percent-encoding</label>
+              <div class="result-actions">
+                <button type="button" class="copy" data-copy="convert-url" aria-label="Copy URL percent-encoding" disabled>Copy</button>
+                <span id="convert-url-status" role="status"></span>
+              </div>
+              <textarea id="convert-url" rows="2" readonly spellcheck="false" aria-describedby="convert-url-note"></textarea>
+              <p class="note" id="convert-url-note"></p>
+            </div>
+            <div class="conversion" id="convert-unicode-row">
+              <label for="convert-unicode">Unicode escape</label>
+              <div class="result-actions">
+                <button type="button" class="copy" data-copy="convert-unicode" aria-label="Copy Unicode escape" disabled>Copy</button>
+                <span id="convert-unicode-status" role="status"></span>
+              </div>
+              <textarea id="convert-unicode" rows="2" readonly spellcheck="false" aria-describedby="convert-unicode-note"></textarea>
+              <p class="note" id="convert-unicode-note"></p>
+            </div>
+            <div class="conversion" id="convert-hex-row">
+              <label for="convert-hex">UTF-8 bytes, hex</label>
+              <div class="result-actions">
+                <button type="button" class="copy" data-copy="convert-hex" aria-label="Copy UTF-8 bytes, hex" disabled>Copy</button>
+                <span id="convert-hex-status" role="status"></span>
+              </div>
+              <textarea id="convert-hex" rows="2" readonly spellcheck="false" aria-describedby="convert-hex-note"></textarea>
+              <p class="note" id="convert-hex-note"></p>
+            </div>
+            <div class="conversion" id="convert-hexescape-row">
+              <label for="convert-hexescape">UTF-8 bytes, \x escapes</label>
+              <div class="result-actions">
+                <button type="button" class="copy" data-copy="convert-hexescape" aria-label="Copy UTF-8 bytes, \x escapes" disabled>Copy</button>
+                <span id="convert-hexescape-status" role="status"></span>
+              </div>
+              <textarea id="convert-hexescape" rows="2" readonly spellcheck="false" aria-describedby="convert-hexescape-note"></textarea>
+              <p class="note" id="convert-hexescape-note"></p>
+            </div>
+            <div class="conversion" id="convert-html-row">
+              <label for="convert-html">HTML entities</label>
+              <div class="result-actions">
+                <button type="button" class="copy" data-copy="convert-html" aria-label="Copy HTML entities" disabled>Copy</button>
+                <span id="convert-html-status" role="status"></span>
+              </div>
+              <textarea id="convert-html" rows="2" readonly spellcheck="false" aria-describedby="convert-html-note"></textarea>
+              <p class="note" id="convert-html-note"></p>
+            </div>
+            <div class="conversion" id="convert-json-row">
+              <label for="convert-json">JSON string</label>
+              <div class="result-actions">
+                <button type="button" class="copy" data-copy="convert-json" aria-label="Copy JSON string" disabled>Copy</button>
+                <span id="convert-json-status" role="status"></span>
+              </div>
+              <textarea id="convert-json" rows="2" readonly spellcheck="false" aria-describedby="convert-json-note"></textarea>
+              <p class="note" id="convert-json-note"></p>
+            </div>
+            <div class="conversion" id="convert-jwt-row" hidden>
+              <label for="convert-jwt">JWT header and payload</label>
+              <div class="result-actions">
+                <button type="button" class="copy" data-copy="convert-jwt" aria-label="Copy JWT header and payload" disabled>Copy</button>
+                <span id="convert-jwt-status" role="status"></span>
+              </div>
+              <textarea id="convert-jwt" rows="2" readonly spellcheck="false" aria-describedby="convert-jwt-note"></textarea>
+              <p class="note" id="convert-jwt-note"></p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="qr" class="tool" aria-labelledby="qr-title" hidden>
+        <h2 id="qr-title">QR code</h2>
+        <form id="qr-form" autocomplete="off">
+          <label for="qr-input">Text or link</label>
+          <p class="hint" id="qr-hint">The code updates as you type.</p>
+          <textarea id="qr-input" rows="3" placeholder="https://example.com" aria-describedby="qr-hint qr-note" spellcheck="false"></textarea>
+          <fieldset class="options">
+            <legend>Error correction</legend>
+            <div class="choices">
+              <label><input type="radio" name="level" value="L"> Low (7%)</label>
+              <label><input type="radio" name="level" value="M" checked> Medium (15%)</label>
+              <label><input type="radio" name="level" value="Q"> Quartile (25%)</label>
+              <label><input type="radio" name="level" value="H"> High (30%)</label>
+            </div>
+          </fieldset>
+        </form>
+        <div class="result">
+          <canvas id="qr-canvas" width="0" height="0" role="img" aria-label="QR code for the text above" hidden></canvas>
+          <p class="note" id="qr-note"></p>
+          <div class="result-actions">
+            <button type="button" class="copy" id="qr-download" disabled>Download PNG</button>
+            <button type="button" class="copy" id="qr-copy" disabled>Copy image</button>
+            <span id="qr-status" role="status"></span>
           </div>
         </div>
       </section>

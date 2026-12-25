@@ -74,6 +74,7 @@ h1 {
 
 .tool-nav {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
   margin-bottom: 15px;
 }
@@ -107,6 +108,12 @@ h2 {
   letter-spacing: -.025em;
 }
 
+h3 {
+  margin: 0 0 12px;
+  font-size: 1rem;
+  letter-spacing: -.01em;
+}
+
 label, legend { font-weight: 650; font-size: .9rem; }
 button, input, textarea { font: inherit; }
 :focus-visible { outline: 2px solid #527157; outline-offset: 3px; }
@@ -127,7 +134,7 @@ input[type="number"], textarea {
 }
 
 input[type="number"] { width: 80px; }
-input[type="checkbox"] { accent-color: var(--green); margin: 0; }
+input[type="checkbox"], input[type="radio"] { accent-color: var(--green); margin: 0; }
 
 fieldset { border: 0; margin: 0; padding: 0; }
 legend { padding: 0; margin-bottom: 7px; }
@@ -147,6 +154,7 @@ legend { padding: 0; margin-bottom: 7px; }
 }
 
 .standalone { margin: 12px 0 16px; }
+.options { margin-top: 14px; }
 .hint { color: var(--muted); font-size: .83rem; margin: 3px 0 7px; }
 #password-warning { margin: 0; color: #854509; font-size: .875rem; }
 #password-warning:not(:empty) { margin-bottom: 12px; }
@@ -183,6 +191,51 @@ button {
   margin-top: 8px;
   color: var(--muted);
   font-size: .8rem;
+}
+
+.note { margin: 5px 0 0; color: var(--muted); font-size: .83rem; }
+.note:empty { display: none; }
+
+/* Two columns on the website, one in the popup. */
+.conversions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr));
+  gap: 16px 22px;
+}
+
+.conversion {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 10px;
+}
+
+.conversion textarea, .conversion .note { grid-column: 1 / -1; }
+/* Reversed so the button stays at the edge when a status appears beside it. */
+.conversion .result-actions { flex-direction: row-reverse; margin-top: 0; }
+
+/* A whole number of pixels per module keeps every module the same width, which scanners
+   rely on for dense codes. The first width is for browsers without round(). */
+#qr-canvas {
+  display: block;
+  width: min(100%, 300px);
+  width: round(down, min(100%, 300px), calc(var(--modules) * 1px));
+  max-width: 100%;
+  height: auto;
+  /* An outline, unlike a border, takes no width away from the modules. */
+  outline: 1px solid var(--line);
+  border-radius: 8px;
+  image-rendering: pixelated;
+}
+
+#qr-canvas.dense {
+  width: 100%;
+  width: round(down, 100%, calc(var(--modules) * 1px));
+}
+
+@media (min-resolution: 2dppx) {
+  #qr-canvas { width: round(down, min(100%, 300px), calc(var(--modules) * .5px)); }
+  #qr-canvas.dense { width: round(down, 100%, calc(var(--modules) * .5px)); }
 }
 
 .popup .shell { width: calc(100% - 24px); padding-bottom: 12px; }
