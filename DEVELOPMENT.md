@@ -2,7 +2,7 @@
 
 ## Scope and ownership
 
-The [static website](docs/index.html) and [Chrome popup](manifest.json) share [one implementation](docs/app.js) and [one QR encoder](docs/qr.js). Inputs and results stay local. Keep developer files outside the published docs directory.
+The [static website](docs/index.html) and [Chrome popup](manifest.json) share [one implementation](docs/app.js), [case, cron and time utilities](docs/utilities.js) and [one QR encoder](docs/qr.js). Inputs and results stay local. Keep developer files outside the published docs directory.
 
 ## Regression checks
 
@@ -12,13 +12,34 @@ Use [the change workflow](AGENTS.md) before editing. Start with the affected IDs
 | --- | --- | --- | --- |
 | DEV1 | Each selected character group contributes to the requested password length. A password is made on open and replaced on every change, so an old one cannot be copied. Generation stays local. | Open the tool and expect a password. Change the length and a group, and check each change replaces it. Deselect all groups, then enter a length of 3, and check each message sits beside its cause with Copy disabled. Use a valid subset with similar characters excluded. | [Tool checks](tests/tools.test.mjs) |
 | DEV2 | The counter splits commas and newlines, trims whitespace and keeps case by default. It counts as you type. The table lists the most frequent items first and the JSON keeps the order typed. | Try A, a and blank lines. Toggle case folding and compare the total, unique count, table order and JSON including a literal __proto__ key. Clear the list and check Copy JSON is disabled. | [Counter tests](tests/tools.test.mjs) |
-| DEV3 | Both entry points expose the same tools. A link that names a tool opens it. Any other address reopens the last tool, or the password tool on a first visit. Only that tool's name is stored. Copy failure leaves the result selectable. | Visit all four tabs and return. Reopen the page with no address and expect the last tool. Open an unknown address in a fresh profile and expect the password tool. Check storage holds one entry. Deny clipboard access, then verify the visible selection and keyboard copy instructions. | [Navigation and copy tests](tests/tools.test.mjs), [Use both surfaces](README.md) |
+| DEV3 | Both entry points expose the same tools. A link that names a tool opens it. Any other address reopens the last tool, or the password tool on a first visit. Only that tool's name is stored. Copy failure leaves the result selectable. | Visit all ten tabs and return. Reopen the page with no address and expect the last tool. Open an unknown address in a fresh profile and expect the password tool. Check storage holds one entry. Deny clipboard access, then verify the visible selection and keyboard copy instructions. | [Navigation and copy tests](tests/tools.test.mjs), [Use both surfaces](README.md) |
 | DEV4 | One pasted text converts to every format at once, in the chosen direction. Every format says what it is for, with an example the converter really produces. A format with no result says why in one line after the others, and leaves the others working. No result outlives its text. | Paste 你好 and compare each row. Switch to Decode and paste each result back. Try malformed Base64, percent and hex input, a JWT, and plain text. Check a long result is shown in full. Clear the text and check only the explanations remain. | [Converter tests](tests/tools.test.mjs) |
 | DEV5 | The QR code holds exactly the typed text inside a four-module quiet zone. Each level says what it survives and holds. Text over the limit gets a message that names a level that fits, never a stale or partial code. | Scan a link and 你好 with a phone, on screen and from the downloaded PNG. Change the level and compare its explanation. Exceed the limit of 2,953 bytes at Low, then clear the text and check both buttons are disabled. | [QR tests](tests/tools.test.mjs) |
+
+## Tool and search checks
+
+These requirements apply to both entry points. Run the [tool tests](tests/tools.test.mjs) and repeat the checks below on the website and popup.
+
+| ID | Tool and first version | Acceptance check |
+| --- | --- | --- |
+| DEV6 | URL Parser splits an absolute URL into its components and lists decoded query parameters in order. Never visit the address. | Try `https://example.com:8080/a?tag=a+b&tag=b#top`. Check the port, both tags, the space and the fragment. Replace the URL with invalid text and check that all old values disappear. |
+| DEV7 | JWT Inspector separates the header and payload, explains time claims and keeps the DEV4 signature warning. | Paste a disposable token with a large integer and an expiry. Check the exact digits, UTC time and warning. Try a broken payload and a five-part encrypted token. |
+| DEV8 | UUID Generator defaults to one random version 4 UUID and accepts batches of 1 to 100 using browser cryptography. | Check the version and variant, regenerate and copy the new value. Try an empty count and 101. |
+| DEV9 | Cron Parser explains a five-field schedule and previews upcoming runs in UTC. | Check `0 9 * * 1-5` across a weekend, a step, an invalid minute and an impossible date. |
+| DEV10 | Text Case Converter shows common programming and prose cases together. | Check `HTTPServer ID` becomes `http_server_id`, `httpServerId` and `http-server-id`. Clear the input and check Copy is disabled. |
+| DEV11 | Timezone Converter starts at the device time and converts to UTC, or to America/New_York if the device uses UTC. It uses the browser's time zone rules. | Check a date change across midnight and both a missing and a repeated local time. |
+| DEV12 | Search opens with `/` or a visible control. Each query word must start a word in the title or the link's `data-keywords`, ignoring case. Prefer exact title words, then exact keywords, then prefixes. Break ties in navigation order. | Check `token`, `unique` and `snake` against the decisions below. Try mixed case, a misspelling, no match, arrows, Enter and Escape. Type `/` inside a URL. Check that opening and cancelling search leaves the current tool and storage unchanged. |
 
 ## Verification
 
 Record results by ID with revision, environment, commands, observed outcomes and remaining gaps. Recheck affected behavior after changes.
+
+On 2026-12-31, working changes over `c766565` on macOS, Node 25.5.0 and Chrome for Testing (Playwright build 1255).
+
+- **DEV1–DEV12.** `node --test tests/tools.test.mjs` passed 31 of 31. The 21 previous checks passed before the change. The new [duplicate ID check](tests/tools.test.mjs) and the existing control check both caught the [Title Case collision](LESSONS.md#l1--2026-12-31--dev3-dev10--candidate--project) before the fix.
+- **DEV1–DEV5, DEV12.** Opened the local HTML file, reloaded the unpacked extension in a temporary profile and tested its page. Password changes, list counts, the existing JWT decoder, QR limits and whole module widths passed. Checked typed slashes, keyword searches, no match, click, arrows, Enter, Escape, unknown addresses and reopening. Only the tool name was in storage. All requests were local. No page errors or horizontal overflow across ten tools at nine website widths from 320 to 1600px and at 410px in the extension.
+- **DEV6–DEV11.** On both pages checked duplicate query parameters and invalid URLs, a Bearer token with a large number and a timestamp, an encrypted token, UUID regeneration and batch limits, weekday and impossible cron schedules, case conversion and clearing, and skipped and repeated Berlin times. Clipboard stubs checked the copied Title Case value and selection on denial.
+- **DEV3, DEV10, DEV12, toolbar popup.** Opened the actual 410px popup and dispatched keyboard and input events for one keyword per tool. Each opened its intended tool without sideways scrolling. Checked Title Case, a refused copy and storage. The full form checks ran in the extension tab. System clipboard writes, a screen reader, the hosted site and other browsers were not tested.
 
 The redesign on top of `5aad399`, checked on 2026-12-25 with Node 25.5.0 and Chrome for Testing (Playwright build 1255) on macOS. The website only: the extension was not opened.
 
@@ -47,6 +68,8 @@ Run `node --test tests/tools.test.mjs`, open the local HTML file, and reload the
 
 Keep the website and extension local and aligned. Record changes to validation and defaults in the shared guide. Keep IDs stable. Explain intentional changes, replacements and compatibility effects with the affected requirement.
 
+- **2026-12-31 · DEV6–DEV11 · Website and Chrome popup.** Implement all six planned tools together with DEV12 in this change. The tool plan now covers working URL Parser (DEV6), JWT Inspector (DEV7), UUID Generator (DEV8), Cron Parser (DEV9), Text Case Converter (DEV10) and Timezone Converter (DEV11) tabs. Keep JWT decoding in Encode / decode (DEV4).
+- **2026-12-31 · DEV3, DEV12 · Website and Chrome popup.** Add `/` search now for all ten tools by name and explicit feature keywords. Match `token` to JWT Inspector, `unique` to UUID Generator and `snake` to Text Case Converter. Exclude fuzzy guesses so results reflect what each tool does. Preserve typing in fields and store only the last opened tool.
 - **Every tool updates as you type.** Each result is rewritten on each change. On 2026-12-25 this replaced the Generate and Count buttons, so a changed setting now replaces a password instead of clearing it.
 - **DEV1 strength** is always shown. The threshold is unchanged: at least 16 characters and about 80 bits.
 - **DEV2 table** shows at most 200 rows, most frequent first, so a long list stays quick to type in. The JSON always has every item.

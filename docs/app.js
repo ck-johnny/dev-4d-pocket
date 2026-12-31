@@ -183,24 +183,28 @@ function indentJson(json) {
   return indented;
 }
 
-function decodeJwt(text) {
+function jwtParts(text) {
   const parts = text.trim().split(".");
   if (parts.length === 5) {
     throw new Unconvertible("This token is encrypted (five parts), so it cannot be read without its key.");
   }
   if (parts.length !== 3) throw new Unconvertible("Not a JWT. It needs three parts separated by dots.");
-  const [header, payload] = ["header", "payload"].map((name, index) => {
+  return ["header", "payload"].map((name, index) => {
     try {
       const json = bytesText(fromBase64(parts[index]));
       const parsed = JSON.parse(json);
       if (typeof parsed !== "object" || parsed === null) throw new Unconvertible();
-      return json;
+      return { json, parsed };
     } catch {
       throw new Unconvertible(`Not a JWT. The ${name} is not Base64URL-encoded JSON.`);
     }
   });
+}
+
+function decodeJwt(text) {
+  const [header, payload] = jwtParts(text);
   return {
-    value: indentJson(`{"header":${header},"payload":${payload}}`),
+    value: indentJson(`{"header":${header.json},"payload":${payload.json}}`),
     note: "The signature is not checked.",
   };
 }
@@ -328,6 +332,97 @@ function showActiveTool() {
 window.addEventListener("hashchange", showActiveTool);
 window.addEventListener("resize", fitResults);
 showActiveTool();
+
+const search = document.querySelector("#tool-search");
+const suggestions = document.querySelector("#suggestions");
+const results = document.querySelector("#tool-results");
+const noResults = document.querySelector("#no-results");
+const catalogue = Array.from(toolLinks, (link) => {
+  const target = link.getAttribute("href");
+  const title = document.querySelector(`${target}-title`).textContent;
+  const names = searchWords(title);
+  return { link, title, names, words: names.concat(searchWords(link.dataset.keywords)) };
+});
+
+function searchWords(text) {
+  return text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+}
+
+let matches = [];
+let selectedIndex = 0;
+function selectResult(index) {
+  selectedIndex = index;
+  for (const [i, child] of Array.from(results.children).entries()) {
+    child.setAttribute("aria-selected", String(i === index));
+  }
+  const selected = results.children[index];
+  if (selected) {
+    search.setAttribute("aria-activedescendant", selected.id);
+    selected.scrollIntoView({ block: "nearest" });
+  } else {
+    search.removeAttribute("aria-activedescendant");
+  }
+}
+
+function openResult(tool) {
+  search.blur();
+  tool.link.focus();
+  tool.link.click();
+}
+
+function findTools() {
+  const query = searchWords(search.value);
+  // Every term must start a name or an explicit keyword. Prefer whole names and words.
+  const rank = ({ names, words }) => query.reduce((score, term) =>
+    score + (names.includes(term) ? 2 : words.includes(term) ? 1 : 0), 0);
+  matches = search.value.trim() && !query.length ? [] : catalogue
+    .filter(({ words }) => query.every((term) => words.some((word) => word.startsWith(term))))
+    .sort((a, b) => rank(b) - rank(a));
+  suggestions.hidden = false;
+  noResults.hidden = matches.length > 0;
+  search.setAttribute("aria-expanded", "true");
+  results.replaceChildren(...matches.map((tool, i) => {
+    const option = document.createElement("div");
+    option.id = `result-${i}`;
+    option.setAttribute("role", "option");
+    option.textContent = tool.title;
+    // Keep focus on the input through the click, including when a result is already active.
+    option.addEventListener("mousedown", (event) => event.preventDefault());
+    option.addEventListener("click", () => openResult(tool));
+    return option;
+  }));
+  selectResult(0);
+}
+
+search.addEventListener("focus", findTools);
+search.addEventListener("input", findTools);
+search.addEventListener("blur", () => {
+  suggestions.hidden = true;
+  search.value = "";
+  search.setAttribute("aria-expanded", "false");
+  search.removeAttribute("aria-activedescendant");
+});
+search.addEventListener("keydown", (event) => {
+  if (event.isComposing) return;
+  if (event.key === "Escape") {
+    event.preventDefault();
+    search.blur();
+  } else if (event.key === "Enter" && matches.length) {
+    event.preventDefault();
+    openResult(matches[selectedIndex]);
+  } else if (["ArrowDown", "ArrowUp"].includes(event.key) && matches.length) {
+    event.preventDefault();
+    const step = event.key === "ArrowDown" ? 1 : -1;
+    selectResult((selectedIndex + step + matches.length) % matches.length);
+  }
+});
+window.addEventListener("keydown", (event) => {
+  if (event.key !== "/" || event.defaultPrevented || event.isComposing ||
+      event.ctrlKey || event.metaKey || event.altKey || event.target.isContentEditable ||
+      ["INPUT", "TEXTAREA", "SELECT"].includes(event.target.tagName)) return;
+  event.preventDefault();
+  search.focus();
+});
 
 const passwordForm = document.querySelector("#password-form");
 const passwordLength = document.querySelector("#length");
@@ -608,7 +703,169 @@ qrCopy.addEventListener("click", async () => {
   }
 });
 
-for (const [inputId, update] of [["list-input", updateCounter], ["convert-input", updateConversions], ["qr-input", updateQr]]) {
+function setResult(id, value) {
+  const box = document.getElementById(id);
+  box.value = value;
+  fitToText(box);
+  document.querySelector(`[data-copy="${id}"]`).disabled = !value;
+  document.getElementById(`${id}-status`).textContent = "";
+}
+
+function showFacts(id, entries) {
+  const list = document.getElementById(id);
+  list.replaceChildren(...entries.flatMap(([label, value]) => {
+    const term = document.createElement("dt");
+    const description = document.createElement("dd");
+    term.textContent = label;
+    description.textContent = value;
+    return [term, description];
+  }));
+}
+
+function updateUrl() {
+  const input = document.querySelector("#url-input").value.trim();
+  let url;
+  try {
+    if (input) url = new URL(input);
+  } catch {
+    // The address is incomplete. Clear all parts of the previous result below.
+  }
+  document.querySelector("#url-error").textContent = input && !url ? "Enter a complete URL, including its scheme." : "";
+  const params = url ? [...url.searchParams] : [];
+  showFacts("url-params", params.map(([name, value]) => [name || "(empty name)", value || "(empty value)"]));
+  document.querySelector("#url-note").textContent = url && !params.length
+    ? "This URL has no query parameters." : "Decoded names and values appear here in order.";
+  setResult("url-output", url ? JSON.stringify({
+    origin: url.origin, protocol: url.protocol, username: url.username, password: url.password,
+    hostname: url.hostname, port: url.port, pathname: url.pathname, search: url.search, hash: url.hash,
+  }, null, 2) : "");
+}
+
+function updateJwt() {
+  const token = document.querySelector("#jwt-input").value.trim().replace(/^Bearer\s+/i, "");
+  const times = [];
+  let header = "";
+  let payload = "";
+  let error = "";
+  if (token) {
+    try {
+      const [rawHeader, rawPayload] = jwtParts(token);
+      const claims = rawPayload.parsed;
+      if (Array.isArray(claims) || Array.isArray(rawHeader.parsed)) {
+        throw new Unconvertible("The header and payload must be JSON objects.");
+      }
+      for (const [key, label] of [["iat", "Issued"], ["nbf", "Valid from"], ["exp", "Expires"]]) {
+        if (!Object.hasOwn(claims, key)) continue;
+        const seconds = claims[key];
+        const date = new Date(Number.isFinite(seconds) ? seconds * 1000 : NaN);
+        const time = Number.isNaN(date.getTime()) ? "Invalid timestamp" : date.toISOString().replace("T", " ").replace(".000Z", " UTC");
+        times.push([`${label} (${key})`, time]);
+      }
+      header = indentJson(rawHeader.json);
+      payload = indentJson(rawPayload.json);
+    } catch (reason) {
+      error = reason instanceof Unconvertible ? reason.message : "Could not read the token.";
+    }
+  }
+  document.querySelector("#jwt-error").textContent = error;
+  document.querySelector("#jwt-note").textContent = payload && !times.length
+    ? "This payload has no iat, nbf or exp claims." : "Issued, valid from and expiry times appear here in UTC.";
+  showFacts("jwt-times", times);
+  setResult("jwt-header", header);
+  setResult("jwt-payload", payload);
+}
+
+function updateUuids() {
+  const quantity = document.querySelector("#uuid-count");
+  let error = "";
+  let value = "";
+  if (!quantity.validity.valid) error = "Use a whole number from 1 to 100.";
+  else if (!crypto.randomUUID) error = "Open the local file or use HTTPS to generate UUIDs.";
+  else value = Array.from({ length: quantity.valueAsNumber }, () => crypto.randomUUID()).join("\n");
+  document.querySelector("#uuid-error").textContent = error;
+  setResult("uuid-output", value);
+}
+
+function updateCron() {
+  const text = document.querySelector("#cron-input").value.trim();
+  let schedule;
+  let error = "";
+  try {
+    if (text) schedule = parseCron(text);
+  } catch (reason) {
+    error = reason.message;
+  }
+  document.querySelector("#cron-error").textContent = error;
+  document.querySelector("#cron-note").textContent = schedule?.eitherDay
+    ? "A run can match either the day of the month or the day of the week." : "";
+  showFacts("cron-fields", schedule ? schedule.fields.map(({ label, description }) => [label, description]) : []);
+  setResult("cron-output", schedule ? schedule.runs.join("\n") : "");
+}
+
+function updateCases() {
+  const text = document.querySelector("#case-input").value;
+  const cases = textCases(text.trim() ? text : "");
+  for (const [key, value] of Object.entries(cases)) setResult(`case-output-${key}`, value);
+  document.querySelector("#case-error").textContent = text.trim() && !cases.snake
+    ? "Include letters or numbers for styles that use words." : "";
+}
+
+const localTime = document.querySelector("#timezone-input");
+const fromZone = document.querySelector("#timezone-from");
+const toZone = document.querySelector("#timezone-to");
+const deviceZone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+const zones = new Set(["UTC", deviceZone, ...(Intl.supportedValuesOf?.("timeZone") ?? [])]);
+document.querySelector("#zones").replaceChildren(...Array.from(zones, (zone) => {
+  const option = document.createElement("option");
+  option.value = zone;
+  return option;
+}));
+fromZone.value = deviceZone;
+toZone.value = deviceZone === "UTC" ? "America/New_York" : "UTC";
+
+function updateTimezone() {
+  let times = [];
+  let error = "";
+  try {
+    times = convertTime(localTime.value, fromZone.value, toZone.value);
+  } catch (reason) {
+    error = reason.message;
+  }
+  document.querySelector("#timezone-error").textContent = error;
+  document.querySelector("#timezone-note").textContent = times.length > 1
+    ? "This source time occurs twice as clocks move back. Both possibilities appear in chronological order." : "";
+  setResult("timezone-output", times.join("\n"));
+}
+
+function useCurrentTime() {
+  try {
+    localTime.value = timeInZone(zoneFormatter(fromZone.value), new Date()).local.slice(0, 16);
+  } catch {
+    // The same zone error is reported by updateTimezone.
+  }
+  updateTimezone();
+}
+
+document.querySelector("#timezone-now").addEventListener("click", useCurrentTime);
+useCurrentTime();
+updateUuids();
+
+for (const [id, update] of [
+  ["url", updateUrl], ["jwt", updateJwt], ["uuid", updateUuids],
+  ["cron", updateCron], ["case", updateCases], ["timezone", updateTimezone],
+]) {
+  const form = document.getElementById(`${id}-form`);
+  form.addEventListener("input", update);
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    if (id === "uuid") updateUuids();
+  });
+}
+
+for (const [inputId, update] of [
+  ["list-input", updateCounter], ["convert-input", updateConversions], ["qr-input", updateQr],
+  ["url-input", updateUrl], ["jwt-input", updateJwt], ["cron-input", updateCron], ["case-input", updateCases],
+]) {
   const input = document.getElementById(inputId);
   document.querySelector(`[data-clear="${inputId}"]`).addEventListener("click", () => {
     input.value = "";

@@ -5,6 +5,7 @@ import test from "node:test";
 import { createContext, runInContext, runInNewContext } from "node:vm";
 
 const source = readFileSync(new URL("../docs/app.js", import.meta.url), "utf8");
+const utilities = readFileSync(new URL("../docs/utilities.js", import.meta.url), "utf8");
 const qrSource = readFileSync(new URL("../docs/qr.js", import.meta.url), "utf8");
 const page = readFileSync(new URL("../docs/index.html", import.meta.url), "utf8");
 
@@ -22,21 +23,32 @@ function openTools({ hash = "", clipboard, storage = new Map() } = {}) {
           toggle(name, on) { if (on) classes.add(name); else classes.delete(name); },
         },
         style: { setProperty(name, value) { this[name] = String(value); } },
-        focus() {},
+        attributes: {},
+        setAttribute(name, value) { this.attributes[name] = value; },
+        removeAttribute(name) { delete this.attributes[name]; },
+        focus() { this.dispatchEvent(new Event("focus")); },
+        blur() { this.dispatchEvent(new Event("blur")); },
         replaceChildren(...nodes) { this.children = nodes; },
       }));
     }
     return elements.get(selector);
   }
   Object.assign(element("#length"), { validity: { valid: true }, valueAsNumber: 20 });
+  Object.assign(element("#uuid-count"), { validity: { valid: true }, valueAsNumber: 1 });
   // Tool names are read from the real page, as the tab title is.
   for (const [, id, name] of page.matchAll(/<h2 id="([^"]+)"[^>]*>([^<]*)<\/h2>/g)) {
     element(`#${id}`).textContent = name;
   }
 
   // Links and copy buttons are read from the real page, so a renamed control fails here.
-  const links = [...page.match(/<nav class="tool-nav"[\s\S]*?<\/nav>/)[0].matchAll(/href="([^"]+)"/g)]
-    .map(([, href]) => ({
+  const links = [...page.match(/<nav class="tool-nav"[\s\S]*?<\/nav>/)[0].matchAll(/href="([^"]+)" data-keywords="([^"]+)"/g)]
+    .map(([, href, keywords]) => ({
+      dataset: { keywords },
+      focus() {},
+      click() {
+        location.hash = href;
+        window.dispatchEvent(new Event("hashchange"));
+      },
       attributes: {},
       getAttribute: () => href,
       setAttribute(name, value) { this.attributes[name] = value; },
@@ -67,8 +79,10 @@ function openTools({ hash = "", clipboard, storage = new Map() } = {}) {
     querySelector: element,
     querySelectorAll: (selector) => ({ ".tool-nav a": links, "[data-copy]": copyButtons })[selector] ?? [],
     getElementById: (id) => element(`#${id}`),
-    createElement: (tagName) => ({
+    createElement: (tagName) => Object.assign(new EventTarget(), {
       tagName, textContent: "", children: [],
+      setAttribute(name, value) { this[name] = value; },
+      scrollIntoView() {},
       append(...nodes) { this.children.push(...nodes); },
     }),
   };
@@ -82,6 +96,7 @@ function openTools({ hash = "", clipboard, storage = new Map() } = {}) {
     navigator: { clipboard },
     TextDecoder,
     TextEncoder,
+    URL,
     window,
   };
   // A browser that blocks storage throws as soon as the page touches it.
@@ -92,6 +107,7 @@ function openTools({ hash = "", clipboard, storage = new Map() } = {}) {
     },
   });
   const context = createContext(sandbox);
+  runInContext(utilities, context);
   runInContext(qrSource, context);
   runInContext(source, context);
   const lookedUp = [...elements.keys()];
@@ -739,7 +755,7 @@ test("DEV5 a failed image copy or download says so", async () => {
   assert.equal(get("#qr-status").textContent, "Could not save the image.");
 });
 
-const toolNames = ["#password", "#counter", "#convert", "#qr"];
+const toolNames = ["#password", "#counter", "#convert", "#qr", "#url", "#jwt", "#uuid", "#cron", "#case", "#timezone"];
 const shownTools = (get) => toolNames.filter((tool) => !get(tool).hidden);
 const currentTools = (get) => get.links.filter((link) => link.attributes["aria-current"]).map((link) => link.getAttribute("href"));
 
@@ -749,7 +765,7 @@ test("DEV3 each tab shows only its own tool and an unknown address reopens the l
   assert.deepEqual([shownTools(get), currentTools(get)], [["#convert"], ["#convert"]]);
   assert.equal(get.document.title, "Encode / decode · 4D Pocket");
 
-  for (const [hash, expected] of [["#qr", "#qr"], ["#counter", "#counter"], ["#nowhere", "#counter"], ["", "#counter"], ["#password", "#password"]]) {
+  for (const [hash, expected] of [...toolNames.map((id) => [id, id]), ["#qr", "#qr"], ["#counter", "#counter"], ["#nowhere", "#counter"], ["", "#counter"], ["#password", "#password"]]) {
     get.location.hash = hash;
     get.window.dispatchEvent(new Event("hashchange"));
     assert.deepEqual([shownTools(get), currentTools(get)], [[expected], [expected]], hash);
@@ -801,13 +817,18 @@ test("DEV3 only the name of the last tool is remembered, and a browser that bloc
 test("DEV3 the page loads only its own files and says what stays on the device", () => {
   assert.equal(page.includes(`<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">`), true);
   const loaded = [...page.matchAll(/<(?:link|script|img)\b[^>]*\b(?:href|src)="([^"]+)"/g)].map(([, address]) => address);
-  assert.deepEqual(loaded, ["./icon-32.png", "./icon.svg", "./icon-180.png", "./styles.css", "./qr.js", "./app.js"]);
+  assert.deepEqual(loaded, ["./icon-32.png", "./icon.svg", "./icon-180.png", "./styles.css", "./utilities.js", "./qr.js", "./app.js"]);
   for (const address of loaded) {
     assert.equal(existsSync(new URL(`../docs/${address}`, import.meta.url)), true, address);
   }
   assert.doesNotMatch(page, /<style|\sstyle="|\son[a-z]+="|<script(?![^>]*\ssrc=)/);
   assert.doesNotMatch(readFileSync(new URL("../docs/styles.css", import.meta.url), "utf8"), /url\(|@import/);
   assert.match(page, /<summary>Runs locally<\/summary>\s*<p>[^<]*Nothing you type is sent or saved\. Only the name of the last tool you opened is remembered/);
+});
+
+test("DEV3 all static IDs are unique, including headings and result boxes", () => {
+  const ids = [...page.matchAll(/\sid="([^"]+)"/g)].map(([, id]) => id);
+  assert.deepEqual(ids.filter((id, i) => ids.indexOf(id) !== i), []);
 });
 
 test("DEV3 the page has every control the script looks up, on both surfaces", () => {
@@ -845,4 +866,251 @@ test("DEV3 a refused clipboard leaves the result selected for a keyboard copy", 
   await new Promise(setImmediate);
   assert.equal(copied, "aGk=");
   assert.equal(get("#convert-base64-status").textContent, "Copied.");
+});
+
+function enter(get, tool, value) {
+  get(`#${tool}-input`).value = value;
+  get(`#${tool}-form`).dispatchEvent(new Event("input"));
+}
+
+const facts = (get, id) => get(`#${id}`).children.map((node) => node.textContent);
+const copyFor = (get, id) => get(`[data-copy="${id}"]`);
+
+test("DEV6 an absolute URL keeps ordered duplicate parameters and clears all results on failure", () => {
+  const get = openTools();
+  enter(get, "url", "https://example.com:8080/a?tag=a+b&tag=b&x=%3Cb%3E&empty=#top");
+  assert.deepEqual(JSON.parse(get("#url-output").value), {
+    origin: "https://example.com:8080", protocol: "https:", username: "", password: "", hostname: "example.com", port: "8080",
+    pathname: "/a", search: "?tag=a+b&tag=b&x=%3Cb%3E&empty=", hash: "#top",
+  });
+  assert.deepEqual(facts(get, "url-params"), ["tag", "a b", "tag", "b", "x", "<b>", "empty", "(empty value)"]);
+  assert.equal(copyFor(get, "url-output").disabled, false);
+  enter(get, "url", "/a");
+  assert.match(get("#url-error").textContent, /complete URL/);
+  assert.deepEqual(facts(get, "url-params"), []);
+  assert.equal(get("#url-output").value, "");
+  assert.equal(copyFor(get, "url-output").disabled, true);
+  enter(get, "url", "https://example.com");
+  assert.match(get("#url-note").textContent, /no query/);
+  get('[data-clear="url-input"]').dispatchEvent(new Event("click"));
+  assert.equal(get("#url-error").textContent, "");
+  assert.equal(get("#url-output").value, "");
+});
+
+test("DEV7 the inspector keeps exact JSON, labels UTC claims and never verifies signatures", () => {
+  const get = openTools();
+  const part = (text) => Buffer.from(text).toString("base64url");
+  const header = part('{"alg":"HS256"}');
+  const payload = part('{"id":12345678901234567890,"iat":0,"nbf":"later","exp":86400}');
+  enter(get, "jwt", `Bearer ${header}.${payload}.c2ln`);
+  assert.match(page, /id="jwt-title">JWT Inspector<\/h2>\s*<p [^>]+>[^<]*The signature is not checked/);
+  assert.equal(get("#jwt-header").value, '{\n  "alg": "HS256"\n}');
+  assert.match(get("#jwt-payload").value, /"id": 12345678901234567890/);
+  assert.deepEqual(facts(get, "jwt-times"), [
+    "Issued (iat)", "1970-01-01 00:00:00 UTC", "Valid from (nbf)", "Invalid timestamp",
+    "Expires (exp)", "1970-01-02 00:00:00 UTC",
+  ]);
+  assert.equal(copyFor(get, "jwt-payload").disabled, false);
+  for (const [bad, reason] of [["a.b.c.d.e", /encrypted/], [`${header}.bad.sig`, /payload/], [`${header}.${part("[]")}.sig`, /objects/]]) {
+    enter(get, "jwt", bad);
+    assert.match(get("#jwt-error").textContent, reason);
+    assert.deepEqual(facts(get, "jwt-times"), []);
+    for (const id of ["jwt-header", "jwt-payload"]) {
+      assert.equal(get("#" + id).value, "");
+      assert.equal(copyFor(get, id).disabled, true);
+    }
+  }
+  get('[data-clear="jwt-input"]').dispatchEvent(new Event("click"));
+  assert.equal(get("#jwt-error").textContent, "");
+});
+
+test("DEV8 UUID batches have the v4 version and variant, regenerate and respect the quantity", async () => {
+  let copied;
+  const get = openTools({ clipboard: { writeText: async (value) => { copied = value; } } });
+  const result = get("#uuid-output");
+  const form = get("#uuid-form");
+  const valid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+  assert.match(result.value, valid);
+  const old = result.value;
+  form.dispatchEvent(new Event("submit"));
+  assert.notEqual(result.value, old);
+  assert.match(page, /id="uuid-count" type="number" min="1" max="100" value="1" required/);
+  get("#uuid-count").valueAsNumber = 100;
+  form.dispatchEvent(new Event("input"));
+  const batch = result.value.split("\n");
+  assert.equal(batch.length, 100);
+  assert.equal(new Set(batch).size, 100);
+  for (const id of batch) assert.match(id, valid);
+  copyFor(get, "uuid-output").dispatchEvent(new Event("click"));
+  await new Promise(setImmediate);
+  assert.equal(copied, batch.join("\n"));
+  get("#uuid-count").validity.valid = false;
+  form.dispatchEvent(new Event("input"));
+  assert.equal(result.value, "");
+  assert.equal(copyFor(get, "uuid-output").disabled, true);
+  assert.equal(get("#uuid-output-status").textContent, "");
+  assert.match(get("#uuid-error").textContent, /1 to 100/);
+});
+
+test("DEV9 the five-field schedule moves past the current minute and handles weekends and leap years", () => {
+  const parse = runInNewContext(`${utilities}\nparseCron`);
+  const after = (expression, now = "2026-12-25T09:00:00Z") => Array.from(parse(expression, new Date(now)).runs);
+  assert.deepEqual(after("0 9 * * MON-FRI"), [
+    "2026-12-28 09:00", "2026-12-29 09:00", "2026-12-30 09:00", "2026-12-31 09:00", "2027-01-01 09:00",
+  ]);
+  assert.deepEqual(after("*/15 9,11 * dec 5"), [
+    "2026-12-25 09:15", "2026-12-25 09:30", "2026-12-25 09:45", "2026-12-25 11:00", "2026-12-25 11:15",
+  ]);
+  assert.deepEqual(after("0 0 * * 7"), after("0 0 * * SUN"));
+  assert.deepEqual(after("0 0 * * FRI-SUN"), after("0 0 * * 5-7"));
+  assert.equal(after("0 0 29 FEB *", "2096-03-01T00:00:00Z")[0], "2104-02-29 00:00");
+  assert.deepEqual(after("0 0 1 * MON").slice(0, 2), ["2026-12-28 00:00", "2027-01-01 00:00"]);
+  assert.equal(after("0 9-17/2 * * *")[0], "2026-12-25 11:00");
+});
+
+test("DEV9 unsupported, invalid and impossible schedules clear the runs and disable Copy", () => {
+  const get = openTools();
+  for (const bad of ["0 9 * *", "0 0 9 * * *", "60 * * * *", "0 24 * * *", "*/0 * * * *", "0 1 * * FRI-MON", "0 0 31 2 *"]) {
+    enter(get, "cron", "0 9 * * 1-5");
+    assert.equal(get("#cron-output").value.split("\n").length, 5);
+    assert.equal(facts(get, "cron-fields").at(-1), "Mon, Tue, Wed, Thu, Fri");
+    assert.equal(copyFor(get, "cron-output").disabled, false);
+    enter(get, "cron", bad);
+    assert.ok(get("#cron-error").textContent, bad);
+    assert.deepEqual(facts(get, "cron-fields"), []);
+    assert.equal(get("#cron-output").value, "");
+    assert.equal(copyFor(get, "cron-output").disabled, true);
+  }
+  get('[data-clear="cron-input"]').dispatchEvent(new Event("click"));
+  assert.equal(get("#cron-error").textContent, "");
+});
+
+test("DEV10 text cases respect acronym boundaries, punctuation, non-ASCII letters and Clear", () => {
+  const get = openTools();
+  enter(get, "case", "HTTPServer ID");
+  const cases = {
+    snake: "http_server_id", camel: "httpServerId", pascal: "HttpServerId", kebab: "http-server-id",
+    constant: "HTTP_SERVER_ID", title: "Http Server Id", lower: "httpserver id", upper: "HTTPSERVER ID",
+  };
+  for (const [style, expected] of Object.entries(cases)) {
+    assert.equal(get(`#case-output-${style}`).value, expected, style);
+    assert.equal(copyFor(get, "case-output-" + style).disabled, false);
+  }
+  enter(get, "case", "crèmeBrûlée__v2-ID 你好!");
+  assert.equal(get("#case-output-snake").value, "crème_brûlée_v2_id_你好");
+  assert.equal(get("#case-output-upper").value, "CRÈMEBRÛLÉE__V2-ID 你好!");
+  enter(get, "case", "!!!");
+  assert.equal(get("#case-output-snake").value, "");
+  assert.equal(get("#case-output-upper").value, "!!!");
+  get('[data-clear="case-input"]').dispatchEvent(new Event("click"));
+  for (const style of Object.keys(cases)) {
+    assert.equal(get(`#case-output-${style}`).value, "");
+    assert.equal(copyFor(get, "case-output-" + style).disabled, true);
+  }
+});
+
+test("DEV11 named zones handle date boundaries, non-hour offsets, gaps and folds without device-zone assumptions", () => {
+  const get = openTools();
+  const output = get("#timezone-output");
+  const error = get("#timezone-error");
+  assert.ok(output.value);
+  get("#timezone-from").value = "UTC";
+  get("#timezone-to").value = "Asia/Kathmandu";
+  enter(get, "timezone", "2026-12-31T23:30");
+  assert.equal(output.value, "2027-01-01 05:15 UTC+05:45");
+  get("#timezone-from").value = "Europe/Berlin";
+  get("#timezone-to").value = "America/New_York";
+  enter(get, "timezone", "2026-10-25T02:30");
+  assert.equal(output.value, "2026-10-24 20:30 UTC-04:00\n2026-10-24 21:30 UTC-04:00");
+  assert.match(get("#timezone-note").textContent, /twice/);
+  enter(get, "timezone", "2026-03-29T02:30");
+  assert.match(error.textContent, /does not exist/);
+  assert.equal(get("#timezone-note").textContent, "");
+  assert.equal(output.value, "");
+  assert.equal(copyFor(get, "timezone-output").disabled, true);
+  enter(get, "timezone", "2026-03-29T03:30");
+  assert.equal(output.value, "2026-03-28 21:30 UTC-04:00");
+  get("#timezone-to").value = "Nowhere/Missing";
+  enter(get, "timezone", "2026-03-29T03:30");
+  assert.match(error.textContent, /recognised/);
+  assert.equal(output.value, "");
+  get("#timezone-to").value = "UTC";
+  enter(get, "timezone", "");
+  assert.equal(output.value, "");
+  get("#timezone-now").dispatchEvent(new Event("click"));
+  assert.ok(output.value);
+  assert.equal(error.textContent, "");
+});
+
+function press(element, key, props = {}) {
+  const event = Object.assign(new Event("keydown", { cancelable: true }), { key, ...props });
+  element.dispatchEvent(event);
+  return event.defaultPrevented;
+}
+
+test("DEV12 search uses only names and curated keyword prefixes, with every query term required", () => {
+  const get = openTools({ hash: "#qr" });
+  const search = get("#tool-search");
+  assert.equal(press(get.window, "/"), true);
+  assert.equal(search.attributes["aria-expanded"], "true");
+  const find = (value) => {
+    search.value = value;
+    search.dispatchEvent(new Event("input"));
+    return get("#tool-results").children.map((option) => option.textContent);
+  };
+  assert.equal(find("").length, 10);
+  for (const [query, result] of [
+    ["token", "JWT Inspector"], ["UnIqUe", "UUID Generator"], ["snake", "Text Case Converter"],
+    [" snake_case ", "Text Case Converter"], ["uuid gen", "UUID Generator"], ["time zone", "Timezone Converter"],
+    ["sched", "Cron Parser"], ["query", "URL Parser"], ["strength", "Password generator"],
+    ["frequency", "List counter"], ["hex", "Encode / decode"], ["scan", "QR code"],
+  ]) assert.deepEqual(find(query), [result], query);
+  for (const query of ["tken", "snaek", "nque", "jwt uuid", "token 無", "?", "unrelated"]) {
+    assert.deepEqual(find(query), [], query);
+    assert.equal(get("#no-results").hidden, false);
+    assert.equal(search.attributes["aria-activedescendant"], undefined);
+    press(search, "Enter");
+    assert.equal(get.location.hash, "#qr");
+  }
+  assert.deepEqual([...get.storage], [["4d-pocket-tool", "#qr"]]);
+  assert.equal(press(search, "Escape"), true);
+  assert.equal(search.value, "");
+  assert.equal(get("#suggestions").hidden, true);
+  assert.equal(search.attributes["aria-expanded"], "false");
+  assert.deepEqual(shownTools(get), ["#qr"]);
+});
+
+test("DEV12 arrows, Enter and click use the existing tool links and leave typed data alone", () => {
+  const get = openTools({ hash: "#url" });
+  const search = get("#tool-search");
+  enter(get, "url", "https://example.com/a");
+  for (const props of [{ ctrlKey: true }, { metaKey: true }, { altKey: true }, { isComposing: true }]) {
+    assert.equal(press(get.window, "/", props), false);
+  }
+  for (const tagName of ["INPUT", "TEXTAREA", "SELECT"]) {
+    get.window.tagName = tagName;
+    assert.equal(press(get.window, "/"), false);
+  }
+  get.window.tagName = "BODY";
+  get.window.isContentEditable = true;
+  assert.equal(press(get.window, "/"), false);
+  get.window.isContentEditable = false;
+  press(get.window, "/");
+  search.value = "generator";
+  search.dispatchEvent(new Event("input"));
+  assert.equal(press(search, "ArrowUp"), true);
+  assert.equal(search.attributes["aria-activedescendant"], "result-1");
+  press(search, "ArrowDown");
+  assert.equal(search.attributes["aria-activedescendant"], "result-0");
+  press(search, "ArrowDown");
+  assert.equal(press(search, "Enter"), true);
+  assert.deepEqual(shownTools(get), ["#uuid"]);
+  assert.equal(search.value, "");
+  press(get.window, "/");
+  search.value = "token";
+  search.dispatchEvent(new Event("input"));
+  get("#tool-results").children[0].dispatchEvent(new Event("click"));
+  assert.deepEqual(shownTools(get), ["#jwt"]);
+  assert.equal(get("#url-input").value, "https://example.com/a");
+  assert.deepEqual([...get.storage], [["4d-pocket-tool", "#jwt"]]);
 });

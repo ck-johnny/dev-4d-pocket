@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "4D Pocket",
-  "description": "Generate passwords, count list items, convert text encodings and make QR codes in a Chrome toolbar popup.",
+  "description": "Search ten local tools for passwords, lists, encodings, QR codes, URLs, JWTs, UUIDs, cron, text case and time zones.",
   "version": "1.1.0",
   "action": {
     "default_title": "4D Pocket",
